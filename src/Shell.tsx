@@ -1,3 +1,5 @@
+'use client'
+
 /**
  * Shell — Mobile-responsive app layout (shadcn/ui based).
  *

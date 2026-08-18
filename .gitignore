@@ -1,3 +1,13 @@
+# Next.js build output
+.next/
+out/
+.vite-out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Dependencies
+node_modules/
+
 # Logs
 logs
 *.log
@@ -7,7 +17,6 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-node_modules
 dist
 dist-ssr
 *.local

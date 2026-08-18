@@ -1,16 +1,14 @@
+'use client'
+
 /**
- * Collapsible SaaS sidebar — OPT-IN (rendered by SharedAppLayout, which the
- * template root does NOT apply by default). Only reach for this when building a
- * SaaS / dashboard app; landing & marketing pages stay full-bleed.
- *
+ * Collapsible SaaS sidebar — rendered by SharedAppLayout.
  * Expands to 15rem, collapses to 3rem (icon-only).
  * State is persisted to localStorage. Tooltips appear automatically when collapsed.
- *
- * A native flex-col implementation (shadcn Button/Avatar/Tooltip primitives) for
- * full layout control — every line is yours to edit.
  */
 import { useState, useEffect, useCallback } from 'react'
 import type { ReactNode } from 'react'
+import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import {
@@ -37,39 +35,39 @@ interface NavItemDef {
   href: string
   icon: ReactNode
   label: string
-  active?: boolean
 }
 
-// Every href here MUST have a real route file, and every page you add under
-// `src/routes/app/` should get an entry here — a nav link with no route ships a
-// 404. Only the shipped dashboard route is listed; add yours as you create them,
-// e.g. `src/routes/app/items.tsx` → { href: '/app/items', label: 'Items' }.
 const NAV_ITEMS: NavItemDef[] = [
-  { href: '/app', icon: <BarChart3 className="h-4 w-4" />, label: 'Dashboard', active: true },
+  { href: '/app', icon: <BarChart3 className="h-4 w-4" />, label: 'Dashboard' },
   { href: '/app/intelligence', icon: <BrainCircuit className="h-4 w-4" />, label: 'Product Intelligence' },
   { href: '/app/catalog', icon: <PackageSearch className="h-4 w-4" />, label: 'Product Catalog' },
-  { href: '/app/knowledge', icon: <Database className="h-4 w-4" />, label: 'Knowledge Base' },
+  { href: '/app/knowledge-base', icon: <Database className="h-4 w-4" />, label: 'Knowledge Base' },
   { href: '/app/validation', icon: <ClipboardCheck className="h-4 w-4" />, label: 'Validation Queue' },
   { href: '/app/comparison', icon: <GitCompare className="h-4 w-4" />, label: 'Product Comparison' },
 ]
 
 function NavItem({ item, collapsed }: { item: NavItemDef; collapsed: boolean }) {
+  const pathname = usePathname()
+  const isActive = pathname === item.href || (item.href !== '/app' && pathname?.startsWith(item.href))
+
   const link = (
-    <a
+    <Link
       href={item.href}
       className={cn(
         'flex items-center gap-2.5 rounded-md text-sm transition-colors cursor-pointer',
         collapsed ? 'justify-center w-8 h-8 mx-auto' : 'px-3 py-2 w-full',
-        item.active
+        isActive
           ? 'bg-accent text-foreground font-medium'
           : 'text-muted-foreground hover:bg-accent hover:text-foreground'
       )}
     >
       <span className="shrink-0">{item.icon}</span>
       {!collapsed && <span className="truncate">{item.label}</span>}
-    </a>
+    </Link>
   )
+
   if (!collapsed) return link
+
   return (
     <Tooltip>
       <TooltipTrigger asChild>{link}</TooltipTrigger>
@@ -79,12 +77,8 @@ function NavItem({ item, collapsed }: { item: NavItemDef; collapsed: boolean }) 
 }
 
 export function AppSidebarShell() {
-  // SSR always renders expanded; the saved preference is restored after mount.
-  // Reading localStorage in the initializer makes the client's first render
-  // differ from the server markup → hydration mismatch on hard refresh.
   const [collapsed, setCollapsed] = useState(false)
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- mount-time restore of a persisted preference; reading localStorage in the useState initializer causes an SSR hydration mismatch
     if (localStorage.getItem(SIDEBAR_KEY) === 'true') setCollapsed(true)
   }, [])
 
@@ -115,9 +109,9 @@ export function AppSidebarShell() {
           {!collapsed && (
             <>
               <div className="flex items-center justify-center h-7 w-7 rounded-md bg-primary text-primary-foreground text-xs font-bold shrink-0">
-                A
+                PI
               </div>
-              <span className="flex-1 font-semibold text-sm truncate">App</span>
+              <span className="flex-1 font-semibold text-sm truncate">ProductIntel</span>
             </>
           )}
           <Tooltip>
@@ -167,21 +161,21 @@ export function AppSidebarShell() {
               <TooltipTrigger asChild>
                 <button className="flex items-center justify-center h-8 w-8 rounded-md hover:bg-accent transition-colors cursor-pointer">
                   <Avatar className="h-6 w-6 shrink-0">
-                    <AvatarFallback className="text-[10px] bg-muted">U</AvatarFallback>
+                    <AvatarFallback className="text-[10px] bg-muted">PI</AvatarFallback>
                   </Avatar>
                 </button>
               </TooltipTrigger>
-              <TooltipContent side="right">User · user@example.com</TooltipContent>
+              <TooltipContent side="right">ProductIntel Admin · admin@productintel.io</TooltipContent>
             </Tooltip>
           ) : (
             <button className="flex items-center gap-2 rounded-md hover:bg-accent transition-colors cursor-pointer w-full px-2 py-1.5">
               <Avatar className="h-6 w-6 shrink-0">
-                <AvatarFallback className="text-[10px] bg-muted">U</AvatarFallback>
+                <AvatarFallback className="text-[10px] bg-muted">PI</AvatarFallback>
               </Avatar>
               <div className="flex-1 min-w-0 text-left">
-                <p className="text-xs font-medium leading-tight truncate">User</p>
+                <p className="text-xs font-medium leading-tight truncate">ProductIntel Admin</p>
                 <p className="text-[10px] text-muted-foreground leading-tight truncate">
-                  user@example.com
+                  admin@productintel.io
                 </p>
               </div>
             </button>
