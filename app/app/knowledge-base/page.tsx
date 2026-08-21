@@ -1,20 +1,49 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, CheckCircle2, Database, FileText, Plus, UploadCloud } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, CheckCircle2, Database, FileText, Loader2, Plus, Trash2, UploadCloud } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import type { ProductDocument } from '@/types/rag'
+import { api } from '@/lib/client/api'
 
-const docs = [
-  ['SKF_6205_technical_datasheet.pdf', 'Technical datasheet', 'SKF 6205-2RS1, 6206-2RS1', 'Indexed', '18 Aug 2026'],
-  ['Industrial_Bearings_Catalog_2026.pdf', 'Product catalog', '42 bearing products', 'Indexed', '17 Aug 2026'],
-  ['Motor_Selection_Guide.pdf', 'Technical manual', 'Siemens 1LE, ABB M3BP', 'Processing', '18 Aug 2026'],
-  ['Pump_Performance_Curves.pdf', 'Performance guide', 'Grundfos CR series', 'Indexed', '15 Aug 2026'],
-]
+const KINDS = ['Datasheet', 'Catalog', 'Manual', 'SDS', 'Other']
 
 export default function KnowledgePage() {
-  const [uploaded, setUploaded] = useState(false)
+  const [docs, setDocs] = useState<ProductDocument[]>([])
+  const [kind, setKind] = useState('Datasheet')
+  const [skus, setSkus] = useState('')
+  const [uploading, setUploading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const refresh = useCallback(() => {
+    api.documents().then(r => setDocs(r.documents)).catch(() => {})
+  }, [])
+
+  useEffect(refresh, [refresh])
+
+  const upload = async (file: File) => {
+    setUploading(true)
+    setError(null)
+    try {
+      const res = await api.uploadDocument(file, kind, skus)
+      if (res.document.status === 'Failed') {
+        setError(`"${res.document.name}" could not be processed: ${res.document.error}`)
+      }
+      refresh()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Upload failed')
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  const remove = async (id: string) => {
+    await fetch(`/api/documents/${id}`, { method: 'DELETE' })
+    refresh()
+  }
 
   return (
     <div className="min-h-dvh bg-background">
@@ -28,45 +57,78 @@ export default function KnowledgePage() {
           <p className="mt-1 text-sm text-muted-foreground">Index datasheets and catalogs for structured enrichment, validation, and conflict resolution.</p>
         </header>
 
+        {error && (
+          <Card className="rounded-md border-rose-200 bg-rose-50/60 shadow-none">
+            <CardContent className="flex items-center gap-2 px-5 py-3 text-xs text-rose-700">
+              <AlertTriangle className="size-4 shrink-0" /> {error}
+            </CardContent>
+          </Card>
+        )}
+
         <Card className="rounded-md border-border/80 shadow-none">
-          <CardContent className="flex flex-col items-center justify-between gap-4 px-5 py-6 sm:flex-row">
+          <CardContent className="flex flex-col items-start justify-between gap-4 px-5 py-6 lg:flex-row lg:items-center">
             <div className="flex items-center gap-4">
               <div className="flex size-11 items-center justify-center rounded-md bg-primary/10 text-primary">
                 <UploadCloud className="size-5" />
               </div>
               <div>
                 <p className="text-sm font-semibold">Add technical documents</p>
-                <p className="mt-1 text-xs text-muted-foreground">Datasheets, catalogs, manuals · PDF up to 50 MB</p>
+                <p className="mt-1 text-xs text-muted-foreground">PDF up to 50 MB · page-aware chunking · optional SKU association</p>
               </div>
             </div>
-            <label className="cursor-pointer">
-              <Button asChild size="sm">
-                <span>
-                  <Plus className="size-4" /> Upload documents
-                  <input type="file" className="hidden" accept=".pdf" onChange={() => setUploaded(true)} />
-                </span>
-              </Button>
-            </label>
-          </CardContent>
-          {uploaded && (
-            <div className="mx-5 mb-5 flex items-center gap-2 rounded border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
-              <CheckCircle2 className="size-4" /> Demo upload queued for indexing. RAG will use it for evidence retrieval.
+            <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center lg:w-auto">
+              <select
+                value={kind}
+                onChange={e => setKind(e.target.value)}
+                className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+                aria-label="Document type"
+              >
+                {KINDS.map(k => (
+                  <option key={k} value={k}>{k}</option>
+                ))}
+              </select>
+              <Input
+                value={skus}
+                onChange={e => setSkus(e.target.value)}
+                placeholder="Associate SKUs (comma-separated)"
+                className="h-8 w-full text-xs sm:w-64"
+              />
+              <label className="cursor-pointer">
+                <Button asChild size="sm" disabled={uploading}>
+                  <span>
+                    {uploading ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+                    {uploading ? 'Ingesting…' : 'Upload documents'}
+                    <input
+                      type="file"
+                      className="hidden"
+                      accept=".pdf"
+                      disabled={uploading}
+                      onChange={e => {
+                        const f = e.target.files?.[0]
+                        if (f) void upload(f)
+                        e.currentTarget.value = ''
+                      }}
+                    />
+                  </span>
+                </Button>
+              </label>
             </div>
-          )}
+          </CardContent>
         </Card>
 
         <Card className="rounded-md border-border/80 shadow-none">
-          <CardHeader className="border-b border-border/70 px-5 py-4">
+          <CardHeader className="flex flex-row items-center justify-between border-b border-border/70 px-5 py-4">
             <div className="flex items-center gap-2">
               <Database className="size-4 text-primary" />
               <CardTitle className="text-sm">Indexed knowledge sources</CardTitle>
             </div>
+            <span className="font-mono text-xs text-muted-foreground">{docs.length} document(s)</span>
           </CardHeader>
           <CardContent className="overflow-x-auto px-0">
-            <table className="w-full min-w-[720px] text-left text-xs">
+            <table className="w-full min-w-[760px] text-left text-xs">
               <thead className="bg-muted/50 text-[10px] uppercase tracking-wider text-muted-foreground">
                 <tr>
-                  {['Document name', 'Document type', 'Products referenced', 'Indexing status', 'Upload date'].map(h => (
+                  {['Document name', 'Type', 'Associated SKUs', 'Pages', 'Chunks', 'Status', 'Upload date', ''].map(h => (
                     <th key={h} className="px-5 py-3 font-medium">
                       {h}
                     </th>
@@ -75,24 +137,49 @@ export default function KnowledgePage() {
               </thead>
               <tbody className="divide-y divide-border/70">
                 {docs.map(d => (
-                  <tr key={d[0]} className="hover:bg-muted/30">
+                  <tr key={d.id} className="hover:bg-muted/30">
                     <td className="px-5 py-4 font-medium">
                       <span className="inline-flex items-center gap-2">
                         <FileText className="size-4 text-primary" />
-                        {d[0]}
+                        {d.name}
                       </span>
                     </td>
-                    <td className="px-5 py-4 text-muted-foreground">{d[1]}</td>
-                    <td className="px-5 py-4">{d[2]}</td>
+                    <td className="px-5 py-4 text-muted-foreground">{d.kind}</td>
+                    <td className="px-5 py-4 font-mono">{d.associatedSkus.length > 0 ? d.associatedSkus.join(', ') : '—'}</td>
+                    <td className="px-5 py-4 font-mono">{d.pageCount || '—'}</td>
+                    <td className="px-5 py-4 font-mono">{d.chunkCount || '—'}</td>
                     <td className="px-5 py-4">
-                      <span className={d[3] === 'Indexed' ? 'inline-flex items-center gap-1 text-emerald-600' : 'text-amber-600'}>
-                        {d[3] === 'Indexed' && <CheckCircle2 className="size-3.5" />}
-                        {d[3]}
-                      </span>
+                      {d.status === 'Indexed' && (
+                        <span className="inline-flex items-center gap-1 text-emerald-600">
+                          <CheckCircle2 className="size-3.5" /> Indexed
+                        </span>
+                      )}
+                      {d.status === 'Processing' && (
+                        <span className="inline-flex items-center gap-1 text-amber-600">
+                          <Loader2 className="size-3.5 animate-spin" /> Processing
+                        </span>
+                      )}
+                      {d.status === 'Failed' && (
+                        <span className="inline-flex items-center gap-1 text-rose-600">
+                          <AlertTriangle className="size-3.5" /> Failed
+                        </span>
+                      )}
                     </td>
-                    <td className="px-5 py-4 font-mono text-muted-foreground">{d[4]}</td>
+                    <td className="px-5 py-4 font-mono text-muted-foreground">{new Date(d.uploadDate).toLocaleDateString()}</td>
+                    <td className="px-5 py-4 text-right">
+                      <button onClick={() => remove(d.id)} className="text-muted-foreground hover:text-rose-600" aria-label={`Delete ${d.name}`}>
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </td>
                   </tr>
                 ))}
+                {docs.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="px-5 py-12 text-center text-muted-foreground">
+                      No documents indexed yet. Upload a manufacturer PDF to enable evidence-backed enrichment.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </CardContent>

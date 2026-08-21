@@ -5,6 +5,14 @@ out/
 *.tsbuildinfo
 next-env.d.ts
 
+# Runtime data store (ingested documents, enrichment runs, exports)
+.data/
+
+# Local env files
+.env
+.env.local
+.env.*.local
+
 # Dependencies
 node_modules/
 

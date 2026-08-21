@@ -1,24 +1,28 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, Check, ChevronRight, FileText, Info, Loader2, ShieldCheck, Sparkles, Upload, X } from 'lucide-react'
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Check,
+  ChevronRight,
+  CircleSlash,
+  FileText,
+  Info,
+  Loader2,
+  ShieldCheck,
+  Sparkles,
+  Upload,
+  X,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import type { ProductAttribute } from '@/types/rag'
+import type { EnrichedProduct, ProductAttribute, StageResult } from '@/types/rag'
+import { api } from '@/lib/client/api'
 
-const attributes: ProductAttribute[] = [
-  { name: 'Bore', value: '25', unit: 'mm', confidence: '98%', evidence: 'Bore diameter: 25 mm', page: '42', status: 'Verified' },
-  { name: 'Outer Diameter', value: '52', unit: 'mm', confidence: '98%', evidence: 'Outside diameter: 52 mm', page: '42', status: 'Verified' },
-  { name: 'Width', value: '15', unit: 'mm', confidence: '97%', evidence: 'Bearing width: 15 mm', page: '42', status: 'Verified' },
-  { name: 'Seal', value: '2RS1', unit: '—', confidence: '96%', evidence: 'Sealing: 2RS1 contact seals', page: '43', status: 'Verified' },
-  { name: 'Material', value: 'Steel', unit: '—', confidence: '91%', evidence: 'Material: bearing steel', page: '44', status: 'Review' },
-  { name: 'Dynamic Load Rating', value: '14', unit: 'kN', confidence: '94%', evidence: 'Basic dynamic load rating: 14 kN', page: '45', status: 'Verified' },
-  { name: 'Static Load Rating', value: '7.8', unit: 'kN', confidence: '93%', evidence: 'Basic static load rating: 7.8 kN', page: '45', status: 'Verified' },
-]
-
-const stages = [
+const STAGE_NAMES = [
   'Identifying product',
   'Extracting specifications',
   'Classifying product',
@@ -30,19 +34,111 @@ const stages = [
   'Generating Product Intelligence Score',
 ]
 
-export default function IntelligencePage() {
-  const [processing, setProcessing] = useState(false)
-  const [complete, setComplete] = useState(false)
-  const [selected, setSelected] = useState<ProductAttribute | null>(null)
-  const [fileName, setFileName] = useState('SKF_6205_datasheet.pdf')
+interface DatasetPreview {
+  loaded: boolean
+  count: number
+  sourceName: string | null
+  preview: { sku: string; desc: string }[]
+}
 
-  const generate = () => {
+export default function IntelligencePage() {
+  const [dataset, setDataset] = useState<DatasetPreview | null>(null)
+  const [sku, setSku] = useState('')
+  const [processing, setProcessing] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [result, setResult] = useState<{ product: EnrichedProduct; stages: StageResult[] } | null>(null)
+  const [selected, setSelected] = useState<ProductAttribute | null>(null)
+  const [fileName, setFileName] = useState('')
+  const [uploadingDoc, setUploadingDoc] = useState(false)
+
+  // batch state
+  const [batchLimit, setBatchLimit] = useState(10)
+  const [batchRunId, setBatchRunId] = useState<string | null>(null)
+  const [batchProgress, setBatchProgress] = useState<{ processed: number; total: number; succeeded: number; failed: number; status: string } | null>(null)
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+
+  const refreshDataset = useCallback(() => {
+    fetch('/api/dataset', { cache: 'no-store' })
+      .then(r => r.json())
+      .then((d: DatasetPreview) => {
+        setDataset(d)
+        if (!sku && d.preview.length > 0) setSku(d.preview[0].sku)
+      })
+      .catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    refreshDataset()
+    return () => {
+      if (pollRef.current) clearInterval(pollRef.current)
+    }
+  }, [refreshDataset])
+
+  const loadDataset = async () => {
+    setError(null)
+    try {
+      await api.loadBundledDataset()
+      refreshDataset()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load dataset')
+    }
+  }
+
+  const generate = async () => {
+    if (!sku.trim()) {
+      setError('Enter a part number first')
+      return
+    }
     setProcessing(true)
-    setComplete(false)
-    window.setTimeout(() => {
+    setError(null)
+    setResult(null)
+    try {
+      const res = await api.enrichSingle(sku.trim())
+      setResult(res)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Enrichment failed')
+    } finally {
       setProcessing(false)
-      setComplete(true)
-    }, 2200)
+    }
+  }
+
+  const uploadReference = async (file: File) => {
+    setUploadingDoc(true)
+    setError(null)
+    try {
+      const res = await api.uploadDocument(file, 'Datasheet', sku.trim())
+      setFileName(res.document.name)
+      if (res.document.status === 'Failed') setError(`PDF could not be processed: ${res.document.error}`)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Upload failed')
+    } finally {
+      setUploadingDoc(false)
+    }
+  }
+
+  const startBatch = async () => {
+    setError(null)
+    try {
+      const { runId, total } = await api.startBatch({ limit: batchLimit })
+      setBatchRunId(runId)
+      setBatchProgress({ processed: 0, total, succeeded: 0, failed: 0, status: 'running' })
+      if (pollRef.current) clearInterval(pollRef.current)
+      pollRef.current = setInterval(async () => {
+        try {
+          const s = await api.batchStatus(runId)
+          setBatchProgress({ processed: s.processed, total: s.total, succeeded: s.succeeded, failed: s.failed, status: s.status })
+          if (s.status !== 'running' && pollRef.current) {
+            clearInterval(pollRef.current)
+            pollRef.current = null
+          }
+        } catch {
+          /* keep polling */
+        }
+      }, 700)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to start batch')
+    }
   }
 
   return (
@@ -62,12 +158,69 @@ export default function IntelligencePage() {
           </span>
         </header>
 
+        {dataset && !dataset.loaded && (
+          <Card className="rounded-md border-amber-200 bg-amber-50/60 shadow-none">
+            <CardContent className="flex flex-col items-start justify-between gap-3 px-5 py-4 sm:flex-row sm:items-center">
+              <div className="flex items-center gap-3 text-xs text-amber-800">
+                <Info className="size-4 shrink-0" />
+                No dataset loaded. Load the UniHack input CSV to enable enrichment.
+              </div>
+              <Button size="sm" onClick={loadDataset}>
+                <Database className="mr-1 size-3.5" /> Load sample dataset
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+
+        {dataset?.loaded && (
+          <p className="text-xs text-muted-foreground">
+            Dataset ready · <span className="font-medium text-foreground">{dataset.count.toLocaleString()}</span> products from{' '}
+            <span className="font-mono">{dataset.sourceName}</span>
+          </p>
+        )}
+
+        {error && (
+          <Card className="rounded-md border-rose-200 bg-rose-50/60 shadow-none">
+            <CardContent className="flex items-center gap-2 px-5 py-3 text-xs text-rose-700">
+              <AlertTriangle className="size-4 shrink-0" /> {error}
+            </CardContent>
+          </Card>
+        )}
+
         <div className="grid gap-5 xl:grid-cols-[0.85fr_1.15fr]">
-          <IngestCard fileName={fileName} setFileName={setFileName} processing={processing} generate={generate} />
+          <IngestCard
+            sku={sku}
+            setSku={setSku}
+            suggestions={dataset?.preview ?? []}
+            fileName={fileName}
+            uploading={uploadingDoc}
+            onFile={uploadReference}
+            onClearFile={() => setFileName('')}
+            processing={processing}
+            generate={generate}
+          />
           <div className="space-y-5">
-            {(processing || complete) && <Pipeline complete={complete} processing={processing} />}
-            {complete ? <ResultCard onSelect={setSelected} /> : !processing && <EmptyResult />}
+            {(processing || result) && (
+              <Pipeline processing={processing} stages={result?.stages ?? null} />
+            )}
+            {result ? (
+              <ResultCard product={result.product} onSelect={setSelected} />
+            ) : (
+              !processing && <EmptyResult />
+            )}
           </div>
+        </div>
+
+        <BatchCard
+          limit={batchLimit}
+          setLimit={setBatchLimit}
+          runId={batchRunId}
+          progress={batchProgress}
+          onStart={startBatch}
+        />
+
+        <div className="flex items-center gap-2 border-t border-border pt-4 text-xs text-muted-foreground">
+          <Database className="size-3.5" /> Every populated value traces to extracted evidence. Unsupported specifications remain Unknown — never invented.
         </div>
       </div>
       {selected && <EvidenceDrawer attribute={selected} onClose={() => setSelected(null)} />}
@@ -75,14 +228,34 @@ export default function IntelligencePage() {
   )
 }
 
+function Database({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <ellipse cx="12" cy="5" rx="9" ry="3" />
+      <path d="M3 5V19A9 3 0 0 0 21 19V5" />
+      <path d="M3 12A9 3 0 0 0 21 12" />
+    </svg>
+  )
+}
+
 function IngestCard({
+  sku,
+  setSku,
+  suggestions,
   fileName,
-  setFileName,
+  uploading,
+  onFile,
+  onClearFile,
   processing,
   generate,
 }: {
+  sku: string
+  setSku: (s: string) => void
+  suggestions: { sku: string; desc: string }[]
   fileName: string
-  setFileName: (s: string) => void
+  uploading: boolean
+  onFile: (f: File) => void
+  onClearFile: () => void
   processing: boolean
   generate: () => void
 }) {
@@ -93,57 +266,60 @@ function IngestCard({
         <p className="mt-1 text-xs text-muted-foreground">Provide what you have. ProductIntel makes uncertainty visible.</p>
       </CardHeader>
       <CardContent className="space-y-4 px-5 py-5">
-        <Field label="Product name" value="SKF 6205-2RS1 Deep Groove Ball Bearing" />
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="SKU / model" value="6205-2RS1" />
-          <Field label="Manufacturer" value="SKF" />
-        </div>
-        <Field label="Description" value="Single-row deep groove ball bearing with contact seals for general industrial applications." textarea />
-        <Field label="Manufacturer URL" value="https://demo-source.example/skf/6205-2rs1" />
+        <label className="block">
+          <span className="mb-1.5 block text-xs font-medium">SKU / part number</span>
+          <Input value={sku} onChange={e => setSku(e.target.value)} placeholder="Mfg_Part_Num from dataset…" list="sku-suggestions" />
+          <datalist id="sku-suggestions">
+            {suggestions.slice(0, 50).map(s => (
+              <option key={s.sku} value={s.sku}>{s.desc}</option>
+            ))}
+          </datalist>
+        </label>
+        {suggestions.find(s => s.sku === sku)?.desc && (
+          <p className="-mt-2 truncate rounded bg-muted/40 px-3 py-2 font-mono text-[11px] text-muted-foreground">{suggestions.find(s => s.sku === sku)!.desc}</p>
+        )}
         <div>
           <p className="mb-2 text-xs font-medium">Reference files</p>
           <label className="flex cursor-pointer items-center gap-3 rounded-md border border-dashed border-primary/40 bg-primary/[0.03] px-4 py-3 hover:bg-primary/[0.06]">
             <Upload className="size-4 text-primary" />
             <span className="flex-1">
-              <span className="block text-xs font-medium">Add image or PDF datasheet</span>
-              <span className="block text-[11px] text-muted-foreground">PDF, PNG, JPG · demo source supported</span>
+              <span className="block text-xs font-medium">{uploading ? 'Ingesting PDF…' : 'Add a PDF datasheet for this SKU'}</span>
+              <span className="block text-[11px] text-muted-foreground">PDF · page-aware extraction · linked to the SKU above</span>
             </span>
-            <input type="file" className="hidden" accept=".pdf,image/*" onChange={e => setFileName(e.target.files?.[0]?.name || 'Reference file')} />
+            <input
+              type="file"
+              className="hidden"
+              accept=".pdf"
+              disabled={uploading || !sku.trim()}
+              onChange={e => {
+                const f = e.target.files?.[0]
+                if (f) onFile(f)
+                e.currentTarget.value = ''
+              }}
+            />
           </label>
           {fileName && (
             <div className="mt-2 flex items-center gap-2 rounded border border-border bg-muted/40 px-3 py-2 text-xs">
               <FileText className="size-3.5 text-primary" />
-              <span className="flex-1 truncate">{fileName}</span>
-              <button onClick={() => setFileName('')} aria-label="Remove file">
+              <span className="flex-1 truncate">Indexed · {fileName}</span>
+              <button onClick={onClearFile} aria-label="Dismiss">
                 <X className="size-3.5 text-muted-foreground" />
               </button>
             </div>
           )}
         </div>
-        <Button className="w-full" size="lg" onClick={generate} disabled={processing}>
-          <Sparkles className="size-4" />
-          {processing ? 'Processing intelligence…' : 'Generate Product Intelligence'}
+        <Button className="w-full" size="lg" onClick={generate} disabled={processing || !sku.trim()}>
+          {processing ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
+          {processing ? 'Running enrichment pipeline…' : 'Generate Product Intelligence'}
         </Button>
-        <p className="text-center text-[11px] text-muted-foreground">Demo mode uses labeled source evidence. No external API key required.</p>
+        <p className="text-center text-[11px] text-muted-foreground">Values are extracted only from your sources. No evidence → Unknown.</p>
       </CardContent>
     </Card>
   )
 }
 
-function Field({ label, value, textarea = false }: { label: string; value: string; textarea?: boolean }) {
-  return (
-    <label className="block">
-      <span className="mb-1.5 block text-xs font-medium">{label}</span>
-      {textarea ? (
-        <textarea defaultValue={value} className="min-h-20 w-full resize-y rounded-md border border-input bg-transparent px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-ring/40 focus-visible:ring-2" />
-      ) : (
-        <Input defaultValue={value} />
-      )}
-    </label>
-  )
-}
-
-function Pipeline({ complete, processing }: { complete: boolean; processing: boolean }) {
+function Pipeline({ processing, stages }: { processing: boolean; stages: StageResult[] | null }) {
+  const byName = new Map<string, StageResult>((stages ?? []).map(s => [s.name as string, s]))
   return (
     <Card className="rounded-md border-primary/25 bg-primary/[0.025] shadow-none">
       <CardHeader className="border-b border-border/70 px-5 py-4">
@@ -152,26 +328,42 @@ function Pipeline({ complete, processing }: { complete: boolean; processing: boo
             <Sparkles className="size-4" />
           </div>
           <div>
-            <CardTitle className="text-sm">AI processing pipeline</CardTitle>
-            <p className="text-xs text-muted-foreground">Structured enrichment with traceable decisions</p>
+            <CardTitle className="text-sm">Enrichment pipeline</CardTitle>
+            <p className="text-xs text-muted-foreground">Deterministic extraction with traceable evidence</p>
           </div>
-          {complete && (
+          {!processing && stages && (
             <span className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-emerald-600">
               <Check className="size-3.5" /> Complete
+            </span>
+          )}
+          {processing && (
+            <span className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-primary">
+              <Loader2 className="size-3.5 animate-spin" /> Running
             </span>
           )}
         </div>
       </CardHeader>
       <CardContent className="grid gap-2 px-5 py-5 sm:grid-cols-2">
-        {stages.map((stage, i) => (
-          <div key={stage} className="flex items-center gap-2 rounded border border-border/70 bg-background px-3 py-2 text-xs">
-            <span className={`flex size-5 items-center justify-center rounded-full text-[10px] font-semibold ${complete || i < 3 ? 'bg-emerald-100 text-emerald-700' : 'bg-muted text-muted-foreground'}`}>
-              {complete || i < 3 ? <Check className="size-3" /> : i + 1}
-            </span>
-            <span className="flex-1">{stage}</span>
-            {processing && i === 3 && <Loader2 className="size-3.5 animate-spin text-primary" />}
-          </div>
-        ))}
+        {STAGE_NAMES.map((name, i) => {
+          const stage = byName.get(name)
+          const done = stage?.status === 'done'
+          const skipped = stage?.status === 'skipped'
+          return (
+            <div key={name} className="flex items-start gap-2 rounded border border-border/70 bg-background px-3 py-2 text-xs">
+              <span
+                className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold ${
+                  done ? 'bg-emerald-100 text-emerald-700' : skipped ? 'bg-muted text-muted-foreground' : 'bg-muted text-muted-foreground'
+                }`}
+              >
+                {done ? <Check className="size-3" /> : skipped ? <CircleSlash className="size-3" /> : i + 1}
+              </span>
+              <span className="flex-1">
+                <span className="block">{name}</span>
+                {stage && <span className="mt-0.5 block text-[10px] leading-snug text-muted-foreground">{stage.detail}</span>}
+              </span>
+            </div>
+          )
+        })}
       </CardContent>
     </Card>
   )
@@ -184,24 +376,38 @@ function EmptyResult() {
         <Sparkles className="size-6" />
       </div>
       <h2 className="text-lg font-semibold">Your intelligence record will appear here</h2>
-      <p className="mt-2 max-w-sm text-sm text-muted-foreground">Start with a SKU, product name, or datasheet. ProductIntel will extract, enrich, validate, and score the record.</p>
+      <p className="mt-2 max-w-sm text-sm text-muted-foreground">Start with a part number from the dataset. ProductIntel extracts, normalizes, validates, and scores the record — with evidence.</p>
     </div>
   )
 }
 
-function ResultCard({ onSelect }: { onSelect: (a: ProductAttribute) => void }) {
+const STATUS_STYLES: Record<string, string> = {
+  Verified: 'text-emerald-600',
+  'Needs Review': 'text-amber-600',
+  Conflicting: 'text-rose-600',
+  Unknown: 'text-muted-foreground',
+}
+
+function ResultCard({ product, onSelect }: { product: EnrichedProduct; onSelect: (a: ProductAttribute) => void }) {
+  const valued = product.attributes.filter(a => a.value !== null)
+  const unknownCount = product.attributes.filter(a => a.status === 'Unknown').length
+
   return (
     <Card className="rounded-md border-border/80 shadow-none">
       <CardHeader className="border-b border-border/70 px-5 py-4">
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="font-mono text-[10px] uppercase tracking-widest text-primary">Commerce-ready product record</p>
-            <CardTitle className="mt-2 text-lg">SKF 6205-2RS1 Deep Groove Ball Bearing</CardTitle>
-            <p className="mt-1 text-xs text-muted-foreground">SKF · 6205-2RS1 · Bearings › Ball Bearings › Deep Groove Ball Bearings</p>
+            <CardTitle className="mt-2 text-lg">{product.Part_Desc || product.Mfg_Part_Num}</CardTitle>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {product.manufacturerName ?? 'Manufacturer unknown'} · {product.Mfg_Part_Num}
+              {product.category.classpath ? ` · ${product.category.classpath}` : ''}
+            </p>
           </div>
           <div className="text-right">
             <p className="font-mono text-3xl font-semibold text-primary">
-              94<span className="text-sm text-muted-foreground">/100</span>
+              {product.iqScore}
+              <span className="text-sm text-muted-foreground">/100</span>
             </p>
             <p className="text-[10px] text-muted-foreground">Product IQ</p>
           </div>
@@ -211,15 +417,15 @@ function ResultCard({ onSelect }: { onSelect: (a: ProductAttribute) => void }) {
         <div className="grid grid-cols-3 gap-0 border-b border-border/70 bg-muted/30 px-5 py-3 text-xs">
           <div>
             <p className="text-muted-foreground">Completeness</p>
-            <p className="mt-1 font-semibold">96%</p>
+            <p className="mt-1 font-semibold">{Math.round(product.completeness * 100)}%</p>
           </div>
           <div>
             <p className="text-muted-foreground">Confidence</p>
-            <p className="mt-1 font-semibold">95%</p>
+            <p className="mt-1 font-semibold">{Math.round(product.confidence * 100)}%</p>
           </div>
           <div>
             <p className="text-muted-foreground">Source coverage</p>
-            <p className="mt-1 font-semibold">92%</p>
+            <p className="mt-1 font-semibold">{Math.round(product.sourceCoverage * 100)}%</p>
           </div>
         </div>
         <div className="overflow-x-auto">
@@ -234,15 +440,15 @@ function ResultCard({ onSelect }: { onSelect: (a: ProductAttribute) => void }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60">
-              {attributes.map(a => (
-                <tr key={a.name} className="cursor-pointer transition-colors hover:bg-primary/[0.04]" onClick={() => onSelect(a)}>
-                  <td className="px-5 py-3 font-medium">{a.name}</td>
+              {valued.map(a => (
+                <tr key={a.attribute} className="cursor-pointer transition-colors hover:bg-primary/[0.04]" onClick={() => onSelect(a)}>
+                  <td className="px-5 py-3 font-medium">{a.attribute}</td>
                   <td className="px-3 py-3 font-mono">
                     {a.value} <span className="text-muted-foreground">{a.unit}</span>
                   </td>
-                  <td className="px-3 py-3 font-mono">{a.confidence}</td>
+                  <td className="px-3 py-3 font-mono">{Math.round(a.confidence * 100)}%</td>
                   <td className="px-3 py-3">
-                    <span className={a.status === 'Verified' ? 'text-emerald-600' : 'text-amber-600'}>{a.status}</span>
+                    <span className={STATUS_STYLES[a.status]}>{a.status}</span>
                   </td>
                   <td className="px-3 py-3 text-primary">
                     <span className="inline-flex items-center gap-1">
@@ -251,18 +457,91 @@ function ResultCard({ onSelect }: { onSelect: (a: ProductAttribute) => void }) {
                   </td>
                 </tr>
               ))}
+              {valued.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="px-5 py-8 text-center text-muted-foreground">
+                    No specification evidence found for this record. Values stay empty rather than invented.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
         <div className="flex items-center gap-2 px-5 py-3 text-[11px] text-muted-foreground">
-          <Info className="size-3.5 text-primary" /> Click any attribute to inspect its demo source evidence and validation trail.
+          <Info className="size-3.5 text-primary" />
+          {unknownCount > 0
+            ? `${unknownCount} probed specification(s) returned no evidence and are reported as Unknown.`
+            : 'Click any attribute to inspect its source evidence and validation trail.'}
         </div>
       </CardContent>
     </Card>
   )
 }
 
+function BatchCard({
+  limit,
+  setLimit,
+  runId,
+  progress,
+  onStart,
+}: {
+  limit: number
+  setLimit: (n: number) => void
+  runId: string | null
+  progress: { processed: number; total: number; succeeded: number; failed: number; status: string } | null
+  onStart: () => void
+}) {
+  const pct = progress && progress.total > 0 ? Math.round((progress.processed / progress.total) * 100) : 0
+  return (
+    <Card className="rounded-md border-border/80 shadow-none">
+      <CardHeader className="flex flex-row items-center justify-between border-b border-border/70 px-5 py-4">
+        <div>
+          <CardTitle className="text-sm">Batch enrichment</CardTitle>
+          <p className="mt-1 text-xs text-muted-foreground">Process dataset rows through the full pipeline with checkpointed progress.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Input
+            type="number"
+            min={1}
+            value={limit}
+            onChange={e => setLimit(Math.max(1, Number(e.target.value) || 1))}
+            className="h-8 w-24 text-xs"
+            aria-label="Batch size"
+          />
+          <Button size="sm" onClick={onStart} disabled={!!progress && progress.status === 'running'}>
+            {progress?.status === 'running' ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
+            Run batch
+          </Button>
+          {progress && progress.status !== 'running' && (
+            <Button size="sm" variant="outline" asChild>
+              <a href={`/api/export?download=1`}>
+                <FileText className="size-3.5" /> Export CSV
+              </a>
+            </Button>
+          )}
+        </div>
+      </CardHeader>
+      {progress && (
+        <CardContent className="space-y-3 px-5 py-4">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-medium">
+              Run <span className="font-mono">{runId?.slice(0, 8)}</span> · {progress.status}
+            </span>
+            <span className="font-mono text-muted-foreground">
+              {progress.processed}/{progress.total} · {progress.succeeded} ok · {progress.failed} failed
+            </span>
+          </div>
+          <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+            <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${pct}%` }} />
+          </div>
+        </CardContent>
+      )}
+    </Card>
+  )
+}
+
 function EvidenceDrawer({ attribute, onClose }: { attribute: ProductAttribute; onClose: () => void }) {
+  const conflicting = attribute.status === 'Conflicting' ? attribute.competingEvidence ?? [] : []
   return (
     <div className="fixed inset-0 z-50">
       <button className="absolute inset-0 cursor-default bg-foreground/20 backdrop-blur-[1px]" onClick={onClose} aria-label="Close evidence" />
@@ -270,7 +549,7 @@ function EvidenceDrawer({ attribute, onClose }: { attribute: ProductAttribute; o
         <div className="flex items-start justify-between border-b border-border pb-5">
           <div>
             <p className="font-mono text-[10px] uppercase tracking-widest text-primary">Evidence trace</p>
-            <h2 className="mt-2 text-xl font-semibold">{attribute.name}</h2>
+            <h2 className="mt-2 text-xl font-semibold">{attribute.attribute}</h2>
           </div>
           <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close">
             <X className="size-4" />
@@ -281,29 +560,59 @@ function EvidenceDrawer({ attribute, onClose }: { attribute: ProductAttribute; o
             <div>
               <p className="text-xs text-muted-foreground">Value</p>
               <p className="mt-1 text-2xl font-semibold">
-                {attribute.value} {attribute.unit}
+                {attribute.value ?? <span className="text-base text-muted-foreground">Not found</span>} {attribute.unit}
               </p>
             </div>
             <div>
               <p className="text-xs text-muted-foreground">Confidence</p>
-              <p className="mt-1 text-2xl font-semibold text-emerald-600">{attribute.confidence}</p>
+              <p className={`mt-1 text-2xl font-semibold ${attribute.value ? STATUS_STYLES[attribute.status] : 'text-muted-foreground'}`}>
+                {attribute.value ? `${Math.round(attribute.confidence * 100)}%` : '—'}
+              </p>
             </div>
           </div>
-          <div className="rounded-md border border-emerald-200 bg-emerald-50/70 p-4">
-            <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700">
-              <Check className="size-4" /> {attribute.status}
+
+          {attribute.evidenceSnippet ? (
+            <div className={`rounded-md border p-4 ${attribute.status === 'Verified' ? 'border-emerald-200 bg-emerald-50/70' : 'border-amber-200 bg-amber-50/70'}`}>
+              <div className={`flex items-center gap-2 text-xs font-semibold ${attribute.status === 'Verified' ? 'text-emerald-700' : 'text-amber-700'}`}>
+                <Check className="size-4" /> {attribute.status}
+                {attribute.origin === 'input' && ' · derived from input record'}
+              </div>
+              <p className="mt-3 text-sm leading-relaxed text-foreground/90">&ldquo;{attribute.evidenceSnippet}&rdquo;</p>
             </div>
-            <p className="mt-3 text-sm leading-relaxed text-emerald-950">“{attribute.evidence}”</p>
-          </div>
+          ) : (
+            <div className="rounded-md border border-border bg-muted/30 p-4 text-sm text-muted-foreground">
+              No evidence found in any indexed source. The value is intentionally left empty — ProductIntel does not invent specifications.
+            </div>
+          )}
+
+          {conflicting.length >= 2 && (
+            <div className="rounded-md border border-rose-200 bg-rose-50/70 p-4">
+              <div className="flex items-center gap-2 text-xs font-semibold text-rose-700">
+                <AlertTriangle className="size-4" /> Conflicting sources preserved
+              </div>
+              <ul className="mt-3 space-y-2 text-xs text-foreground/90">
+                {conflicting.map((e, i) => (
+                  <li key={i} className="rounded border border-rose-200/70 bg-background px-3 py-2">
+                    <span className="font-mono font-semibold">{e.extractedValue}{e.extractedUnit ? ` ${e.extractedUnit}` : ''}</span>
+                    {' '}— {e.sourceName}
+                    {e.page != null && ` · page ${e.page}`}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           <div className="space-y-3">
-            <Detail label="Source" value="Demo Source · SKF technical datasheet" />
-            <Detail label="Page" value={`Page ${attribute.page}`} />
-            <Detail label="Source type" value="Technical Datasheet" />
-            <Detail label="Normalized value" value={`${attribute.value} ${attribute.unit}`} />
+            <Detail label="Source" value={attribute.sourceDocument ?? '—'} />
+            <Detail label="Page" value={attribute.page != null ? `Page ${attribute.page}` : '—'} />
+            <Detail label="Retrieval relevance" value={attribute.relevanceScore != null ? `${Math.round(attribute.relevanceScore * 100)}%` : '—'} />
+            <Detail label="Validation status" value={attribute.status} />
           </div>
           <div className="border-t border-border pt-5">
             <p className="text-xs font-semibold">Why this matters</p>
-            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">ProductIntel ties every important attribute to the evidence used for enrichment and validation. Demo sources are clearly labeled and should be replaced with verified manufacturer documents in production.</p>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              ProductIntel ties every enriched attribute to the exact evidence used. Upload manufacturer documents to upgrade input-derived values into verified, page-referenced facts.
+            </p>
           </div>
         </div>
       </aside>

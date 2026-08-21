@@ -1,9 +1,31 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// ProductIntel domain model.
+// Single source of truth for the enrichment pipeline: documents, chunks,
+// evidence, attributes, products, runs and validation issues.
+//
+// Anti-hallucination contract encoded in these types:
+//  - ProductAttribute.value is null  ⇒ nothing was found in any source
+//  - status 'Unknown'                ⇒ no evidence existed (never fabricate)
+//  - status 'Conflicting'            ⇒ sources disagree; competingEvidence
+//                                       preserves BOTH sides
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── Provenance ───────────────────────────────────────────────────────────────
+
+export type SourceKind =
+  | 'Datasheet'
+  | 'Catalog'
+  | 'Manual'
+  | 'Web'
+  | 'InputRecord' // the sparse UniHack input row itself
+  | 'Demo'
+
 export interface Source {
   id: string
   name: string
-  type: 'Datasheet' | 'Catalog' | 'Manual' | 'Web'
-  url?: string
-  page?: string
+  kind: SourceKind
+  url?: string | null
+  documentId?: string | null
   uploadedAt?: string
 }
 
@@ -11,54 +33,173 @@ export interface Evidence {
   id: string
   attributeName: string
   rawText: string
-  confidence: string
-  source: Source
-  page?: string
+  sourceId: string
+  sourceName: string
+  sourceKind: SourceKind
+  documentId?: string | null
+  page?: number | null
+  chunkIndex?: number | null
+  /** BM25 relevance normalized to 0..1 against the best hit for that query. */
+  relevanceScore?: number | null
+  extractedValue?: string | null
+  extractedUnit?: string | null
 }
+
+// ── Documents & chunks ───────────────────────────────────────────────────────
+
+export type DocumentStatus = 'Processing' | 'Indexed' | 'Failed'
+export type DocumentKind = 'Datasheet' | 'Catalog' | 'Manual' | 'SDS' | 'Other'
+
+/** Page-aware chunk. Chunks NEVER cross page boundaries. */
+export interface DocumentChunk {
+  id: string
+  documentId: string
+  page: number
+  chunkIndex: number
+  text: string
+}
+
+export interface ProductDocument {
+  id: string
+  name: string
+  kind: DocumentKind
+  status: DocumentStatus
+  sizeBytes: number
+  pageCount: number
+  chunkCount: number
+  /** SKUs/MPNs this document was explicitly associated with at upload time. */
+  associatedSkus: string[]
+  productsReferenced: string[]
+  uploadDate: string
+  error?: string
+}
+
+// ── Attributes ───────────────────────────────────────────────────────────────
+
+/**
+ * Verified      — extracted from an uploaded document with page-level evidence
+ * Needs Review  — real value derived only from the sparse input record
+ * Conflicting   — two or more sources disagree; both preserved
+ * Unknown       — no evidence found anywhere; value must stay null
+ */
+export type ValidationStatus = 'Verified' | 'Needs Review' | 'Conflicting' | 'Unknown'
 
 export interface ProductAttribute {
-  name: string
-  value: string
-  unit: string
-  confidence: string
-  evidence: string
-  page: string
-  status: 'Verified' | 'Review' | 'Incomplete'
+  attribute: string
+  value: string | null
+  unit: string | null
+  /** 0..1 */
+  confidence: number
+  status: ValidationStatus
+  evidenceSnippet: string | null
+  sourceDocument: string | null
+  sourceUrl?: string | null
+  page: number | null
+  relevanceScore: number | null
+  /** Populated when status === 'Conflicting'. */
+  competingEvidence?: Evidence[]
+  origin: 'document' | 'input' | 'demo'
 }
 
-export interface Product {
-  id: string
-  sku: string
-  name: string
-  manufacturer: string
-  category: string
-  description?: string
-  iqScore: number
-  completeness: number
-  confidence: number
-  sourceCoverage: number
-  status: 'Validated' | 'Needs review' | 'Investigate'
-  attributes: ProductAttribute[]
+// ── Products ─────────────────────────────────────────────────────────────────
+
+/** Exact UniHack input schema — the only product fields we receive. */
+export interface InputProductRow {
+  Mfg_Part_Num: string
+  Part_Desc: string
+  E1_Brand: string
+  Unilog_Brand: string
+  DIB_Brand: string
+  Part_Manuf: string
 }
+
+export type ProductStatus = 'Validated' | 'Needs review' | 'Investigate' | 'Unenriched'
+
+export interface EnrichedProduct extends InputProductRow {
+  id: string
+  manufacturerName: string | null
+  brandName: string | null
+  productName: string | null
+  category: {
+    dept: string | null
+    class: string | null
+    fine: string | null
+    classpath: string | null
+  }
+  attributes: ProductAttribute[]
+  /** 0..100 */
+  iqScore: number
+  /** 0..1 */
+  completeness: number
+  /** 0..1 */
+  confidence: number
+  /** 0..1 */
+  sourceCoverage: number
+  status: ProductStatus
+  enrichedAt?: string
+  runId?: string
+}
+
+// ── Enrichment runs ──────────────────────────────────────────────────────────
+
+export type StageName =
+  | 'Identifying product'
+  | 'Extracting specifications'
+  | 'Classifying product'
+  | 'Retrieving relevant knowledge'
+  | 'Enriching missing attributes'
+  | 'Normalizing values'
+  | 'Validating information'
+  | 'Detecting conflicts'
+  | 'Generating Product Intelligence Score'
+
+export interface StageResult {
+  name: StageName
+  status: 'done' | 'failed' | 'skipped'
+  detail: string
+}
+
+export interface EnrichmentRun {
+  id: string
+  createdAt: string
+  updatedAt: string
+  status: 'running' | 'completed' | 'failed' | 'cancelled'
+  total: number
+  processed: number
+  succeeded: number
+  failed: number
+  /**
+   * Per-row work items. Keys are `<SKU>#<datasetIndex>` so duplicate part
+   * numbers still produce one output row each (row-for-row fidelity).
+   */
+  entries: { key: string; sku: string }[]
+  errors: { sku: string; message: string }[]
+  results: Record<string, EnrichedProduct>
+}
+
+// ── Validation queue ─────────────────────────────────────────────────────────
+
+export type IssueType =
+  | 'Attribute conflict'
+  | 'Missing attribute'
+  | 'Low confidence'
+  | 'Unverified value'
+  | 'Normalization issue'
+  | 'Potential product mismatch'
 
 export interface ValidationIssue {
   id: string
-  type: string
+  type: IssueType
+  sku: string
   product: string
   attribute: string
   sourceAValue: string
   sourceBValue: string
   recommendation: string
   reasoning: string
-  confidence: string
-  tone: 'rose' | 'amber' | 'blue'
-}
-
-export interface Document {
-  id: string
-  name: string
-  type: string
-  productsReferenced: string
-  status: 'Indexed' | 'Processing' | 'Failed'
-  uploadDate: string
+  /** 0..1 */
+  confidence: number
+  severity: 'high' | 'medium' | 'low'
+  status: 'open' | 'approved' | 'edited' | 'investigating'
+  evidence?: Evidence[]
 }

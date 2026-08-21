@@ -1,23 +1,94 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { AlertTriangle, ArrowLeft, Check, ChevronDown, HelpCircle, Sparkles } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, ChevronDown, HelpCircle } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import type { EnrichedProduct } from '@/types/rag'
+import { api } from '@/lib/client/api'
+import { parseNumeric } from '@/lib/enrich/normalize'
 
-const rows = [
-  ['Bore / shaft diameter', '25 mm', '25 mm', 'match'],
-  ['Outer diameter', '52 mm', '52 mm', 'match'],
-  ['Dynamic load rating', '14 kN', '15.6 kN', 'match'],
-  ['Seal configuration', '2RS1', '2RS', 'diff'],
-  ['Material', 'Steel', 'Steel', 'match'],
-  ['Operating temperature', '−30 to 110 °C', 'Not found', 'missing'],
-  ['Application', 'General industrial', 'High-speed machinery', 'diff'],
-  ['Certification', 'ISO 9001 manufacturer', 'Not found', 'missing'],
-]
+interface CompareRow {
+  attribute: string
+  a: string | null
+  b: string | null
+  signal: 'match' | 'diff' | 'missing'
+}
+
+function valuesMatch(a: string | null, b: string | null): boolean {
+  if (!a || !b) return false
+  const na = parseNumeric(a)
+  const nb = parseNumeric(b)
+  if (na !== null && nb !== null) {
+    const scale = Math.max(Math.abs(na), Math.abs(nb), 1)
+    return Math.abs(na - nb) / scale <= 0.005
+  }
+  return a.trim().toLowerCase() === b.trim().toLowerCase()
+}
 
 export default function ComparisonPage() {
-  const [ready] = useState(true)
+  const [products, setProducts] = useState<EnrichedProduct[]>([])
+  const [skuA, setSkuA] = useState('')
+  const [skuB, setSkuB] = useState('')
+
+  useEffect(() => {
+    api
+      .products()
+      .then(r => {
+        setProducts(r.products)
+        if (r.products.length >= 1) setSkuA(r.products[0].Mfg_Part_Num)
+        if (r.products.length >= 2) setSkuB(r.products[1].Mfg_Part_Num)
+      })
+      .catch(() => {})
+  }, [])
+
+  const { rows, summary } = useMemo(() => {
+    const a = products.find(p => p.Mfg_Part_Num === skuA)
+    const b = products.find(p => p.Mfg_Part_Num === skuB)
+    if (!a || !b) return { rows: [] as CompareRow[], summary: null }
+
+    const labels = new Map<string, string>()
+    for (const attr of [...a.attributes, ...b.attributes]) {
+      if (attr.value !== null) labels.set(attr.attribute.toLowerCase(), attr.attribute)
+    }
+
+    const cmpRows: CompareRow[] = []
+    for (const [, label] of [...labels.entries()].sort((x, y) => x[1].localeCompare(y[1]))) {
+      const av = a.attributes.find(x => x.attribute.toLowerCase() === label.toLowerCase())
+      const bv = b.attributes.find(x => x.attribute.toLowerCase() === label.toLowerCase())
+      const aVal = av?.value ?? null
+      const bVal = bv?.value ?? null
+      cmpRows.push({
+        attribute: label,
+        a: aVal,
+        b: bVal,
+        signal: !aVal || !bVal ? 'missing' : valuesMatch(aVal, bVal) ? 'match' : 'diff',
+      })
+    }
+
+    const matches = cmpRows.filter(r => r.signal === 'match').length
+    const diffs = cmpRows.filter(r => r.signal === 'diff').length
+    const missing = cmpRows.filter(r => r.signal === 'missing').length
+
+    // Deterministic summary — states observed facts only, no invented conclusions.
+    const diffList = cmpRows.filter(r => r.signal === 'diff').map(r => r.attribute)
+    const missingList = cmpRows.filter(r => r.signal === 'missing').map(r => r.attribute)
+    const parts = [
+      `${matches} matching value(s)`,
+      diffs > 0 ? `${diffs} difference(s): ${diffList.join(', ')}` : 'no differences',
+      missing > 0 ? `${missing} not established for one or both products: ${missingList.join(', ')}` : '',
+    ].filter(Boolean)
+
+    return {
+      rows: cmpRows,
+      summary: {
+        text: `Compared on evidence-backed attributes. ${parts.join(' · ')}.`,
+        matches,
+        diffs,
+        missing,
+      },
+    }
+  }, [products, skuA, skuB])
 
   return (
     <div className="min-h-dvh bg-background">
@@ -28,33 +99,37 @@ export default function ComparisonPage() {
           </Link>
           <p className="font-mono text-[10px] uppercase tracking-widest text-primary">Technical decision support</p>
           <h1 className="mt-2 text-2xl font-semibold tracking-tight">Product Comparison</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Compare normalized specifications with evidence-backed compatibility signals.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Compare normalized specifications with evidence-backed signals.</p>
         </header>
 
-        <div className="grid gap-4 md:grid-cols-2">
-          <ProductSelect label="Product A" value="SKF 6205-2RS1 · 6205-2RS1" />
-          <ProductSelect label="Product B" value="NSK 6205DDU · 6205DDU" />
-        </div>
-
-        {ready && (
+        {products.length < 2 ? (
+          <Card className="rounded-md border-dashed shadow-none">
+            <CardContent className="flex flex-col items-center py-16 text-center">
+              <HelpCircle className="size-8 text-muted-foreground" />
+              <p className="mt-3 text-sm font-semibold">Need at least two enriched products</p>
+              <p className="mt-1 max-w-md text-xs text-muted-foreground">
+                Run a batch enrichment from the Product Intelligence page — comparisons use actual normalized attributes and never invent compatibility conclusions.
+              </p>
+            </CardContent>
+          </Card>
+        ) : (
           <>
+            <div className="grid gap-4 md:grid-cols-2">
+              <ProductSelect label="Product A" value={skuA} options={products} onChange={setSkuA} />
+              <ProductSelect label="Product B" value={skuB} options={products} onChange={setSkuB} />
+            </div>
+
             <Card className="rounded-md border-border/80 shadow-none">
               <CardHeader className="border-b border-border/70 px-5 py-4">
                 <div className="flex items-center justify-between">
                   <div>
                     <CardTitle className="text-sm">Specification comparison</CardTitle>
-                    <p className="mt-1 text-xs text-muted-foreground">Normalized values from demo source evidence.</p>
+                    <p className="mt-1 text-xs text-muted-foreground">Normalized values from extracted evidence.</p>
                   </div>
                   <div className="flex gap-3 text-[10px] text-muted-foreground">
-                    <span className="inline-flex items-center gap-1">
-                      <Check className="size-3 text-emerald-600" /> Match
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <AlertTriangle className="size-3 text-amber-600" /> Difference
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <HelpCircle className="size-3 text-slate-500" /> Missing
-                    </span>
+                    <span className="inline-flex items-center gap-1"><Check className="size-3 text-emerald-600" /> Match</span>
+                    <span className="inline-flex items-center gap-1"><AlertTriangle className="size-3 text-amber-600" /> Difference</span>
+                    <span className="inline-flex items-center gap-1"><HelpCircle className="size-3 text-slate-500" /> Missing</span>
                   </div>
                 </div>
               </CardHeader>
@@ -63,53 +138,56 @@ export default function ComparisonPage() {
                   <thead className="bg-muted/50 text-[10px] uppercase tracking-wider text-muted-foreground">
                     <tr>
                       <th className="px-5 py-3 font-medium">Specification</th>
-                      <th className="px-5 py-3 font-medium">SKF 6205-2RS1</th>
-                      <th className="px-5 py-3 font-medium">NSK 6205DDU</th>
+                      <th className="px-5 py-3 font-medium">{skuA}</th>
+                      <th className="px-5 py-3 font-medium">{skuB}</th>
                       <th className="px-5 py-3 font-medium">Signal</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/70">
                     {rows.map(r => (
-                      <tr key={r[0]} className="hover:bg-muted/30">
-                        <td className="px-5 py-3 font-medium">{r[0]}</td>
-                        <td className="px-5 py-3 font-mono">{r[1]}</td>
-                        <td className="px-5 py-3 font-mono">{r[2]}</td>
+                      <tr key={r.attribute} className="hover:bg-muted/30">
+                        <td className="px-5 py-3 font-medium">{r.attribute}</td>
+                        <td className="px-5 py-3 font-mono">{r.a ?? <span className="text-muted-foreground">Not found</span>}</td>
+                        <td className="px-5 py-3 font-mono">{r.b ?? <span className="text-muted-foreground">Not found</span>}</td>
                         <td className="px-5 py-3">
-                          {r[3] === 'match' ? (
-                            <span className="inline-flex items-center gap-1 text-emerald-600">
-                              <Check className="size-3.5" /> Matching
-                            </span>
-                          ) : r[3] === 'diff' ? (
-                            <span className="inline-flex items-center gap-1 text-amber-600">
-                              <AlertTriangle className="size-3.5" /> Different
-                            </span>
+                          {r.signal === 'match' ? (
+                            <span className="inline-flex items-center gap-1 text-emerald-600"><Check className="size-3.5" /> Matching</span>
+                          ) : r.signal === 'diff' ? (
+                            <span className="inline-flex items-center gap-1 text-amber-600"><AlertTriangle className="size-3.5" /> Different</span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 text-muted-foreground">
-                              <HelpCircle className="size-3.5" /> Missing
-                            </span>
+                            <span className="inline-flex items-center gap-1 text-muted-foreground"><HelpCircle className="size-3.5" /> Missing</span>
                           )}
                         </td>
                       </tr>
                     ))}
+                    {rows.length === 0 && (
+                      <tr>
+                        <td colSpan={4} className="px-5 py-10 text-center text-muted-foreground">
+                          These records have no populated attributes in common yet.
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </CardContent>
             </Card>
 
-            <Card className="rounded-md border-primary/25 bg-primary/[0.025] shadow-none">
-              <CardContent className="flex gap-4 px-5 py-5">
-                <div className="flex size-9 shrink-0 items-center justify-center rounded bg-primary text-primary-foreground">
-                  <Sparkles className="size-4" />
-                </div>
-                <div>
-                  <p className="text-sm font-semibold">AI Compatibility Summary</p>
-                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                    Product B is highly compatible with Product A for core dimensions and load ratings. The seal configuration differs and the operating temperature is not established for Product B, so it should not be treated as a direct drop-in replacement without engineering review.
-                  </p>
-                  <p className="mt-3 text-xs font-medium text-primary">Supporting signals: 4 matching values · 2 differences · 2 missing values</p>
-                </div>
-              </CardContent>
-            </Card>
+            {summary && (
+              <Card className="rounded-md border-primary/25 bg-primary/[0.025] shadow-none">
+                <CardContent className="flex gap-4 px-5 py-5">
+                  <div className="flex size-9 shrink-0 items-center justify-center rounded bg-primary text-primary-foreground">
+                    <Check className="size-4" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold">Compatibility Summary</p>
+                    <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{summary.text}</p>
+                    <p className="mt-3 text-xs font-medium text-primary">
+                      Supporting signals: {summary.matches} matching · {summary.diffs} differences · {summary.missing} missing
+                    </p>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
           </>
         )}
       </div>
@@ -117,15 +195,36 @@ export default function ComparisonPage() {
   )
 }
 
-function ProductSelect({ label, value }: { label: string; value: string }) {
+function ProductSelect({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string
+  value: string
+  options: EnrichedProduct[]
+  onChange: (sku: string) => void
+}) {
   return (
     <Card className="rounded-md border-border/80 shadow-none">
       <CardContent className="px-4 py-4">
         <p className="mb-2 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">{label}</p>
-        <button className="flex w-full items-center justify-between rounded border border-input bg-background px-3 py-2 text-left text-sm hover:bg-muted/40">
-          <span>{value}</span>
-          <ChevronDown className="size-4 text-muted-foreground" />
-        </button>
+        <div className="relative">
+          <select
+            value={value}
+            onChange={e => onChange(e.target.value)}
+            className="w-full appearance-none rounded border border-input bg-background px-3 py-2 pr-8 text-left text-sm hover:bg-muted/40"
+            aria-label={label}
+          >
+            {options.map(p => (
+              <option key={p.id} value={p.Mfg_Part_Num}>
+                {p.Part_Desc || p.Mfg_Part_Num} · {p.Mfg_Part_Num}
+              </option>
+            ))}
+          </select>
+          <ChevronDown className="pointer-events-none absolute right-2 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        </div>
       </CardContent>
     </Card>
   )
