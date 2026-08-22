@@ -386,6 +386,8 @@ export default function IntelligencePage() {
           onStart={startBatch}
         />
 
+        {batchProgress && batchProgress.status !== 'running' && <ExportGate />}
+
         <div className="flex items-center gap-2 border-t border-border pt-4 text-xs text-muted-foreground">
           <Database className="size-3.5" /> Every populated value traces to extracted evidence. Unsupported specifications remain Unknown — never invented.
         </div>
@@ -905,6 +907,84 @@ function ResultCard({
   )
 }
 
+interface ExportCheck {
+  id: string
+  label: string
+  detail: string
+  ok: boolean
+}
+
+function ExportGate() {
+  const [report, setReport] = useState<{ pass: boolean; checks: ExportCheck[]; stats: { inputRows: number; outputRows: number; contractColumns: number; filledCells: number; emptyCells: number } } | null>(null)
+  const [checking, setChecking] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const runValidation = async () => {
+    setChecking(true)
+    setError(null)
+    try {
+      const res = await fetch('/api/export/validate')
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error ?? 'Validation failed')
+      setReport(data)
+      toast[data.pass ? 'success' : 'error'](data.pass ? 'Export validated — safe to download' : 'Export validation failed — fix the issues below')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Validation failed')
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  return (
+    <Card className="rounded-md border-border/80 shadow-none">
+      <CardHeader className="flex flex-row items-center justify-between border-b border-border/70 px-5 py-4">
+        <div>
+          <CardTitle className="text-sm">Export validation gate</CardTitle>
+          <p className="mt-1 text-xs text-muted-foreground">
+            The output is checked against the input dataset before download — alignment, verbatim identifiers, honest blanks.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="outline" onClick={runValidation} disabled={checking}>
+            {checking ? <Loader2 className="size-3.5 animate-spin" /> : <ShieldCheck className="size-3.5" />}
+            Validate output
+          </Button>
+          {report?.pass && (
+            <Button size="sm" asChild>
+              <a href={`/api/export?download=1`}>
+                <FileText className="size-3.5" /> Download CSV
+              </a>
+            </Button>
+          )}
+        </div>
+      </CardHeader>
+      {(error || report) && (
+        <CardContent className="space-y-2 px-5 py-4">
+          {error && (
+            <p className="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</p>
+          )}
+          {report && (
+            <>
+              {report.checks.map(c => (
+                <div key={c.id} className={`flex items-start gap-2 rounded border px-3 py-2 text-xs ${c.ok ? 'border-emerald-200 bg-emerald-50/60' : 'border-rose-200 bg-rose-50'}`}>
+                  {c.ok ? <Check className="mt-0.5 size-3.5 shrink-0 text-emerald-600" /> : <X className="mt-0.5 size-3.5 shrink-0 text-rose-600" />}
+                  <span>
+                    <span className="font-medium">{c.label}</span>
+                    <span className="block text-[11px] text-muted-foreground">{c.detail}</span>
+                  </span>
+                </div>
+              ))}
+              <p className="text-[11px] text-muted-foreground">
+                {report.stats.contractColumns} contract columns · {report.stats.filledCells.toLocaleString()} populated cells · {report.stats.emptyCells.toLocaleString()} honestly empty · {report.stats.outputRows}/{report.stats.inputRows} rows aligned
+              </p>
+            </>
+          )}
+        </CardContent>
+      )}
+    </Card>
+  )
+}
+
 function BatchCard({
   limit,
   setLimit,
@@ -940,11 +1020,7 @@ function BatchCard({
             Run batch
           </Button>
           {progress && progress.status !== 'running' && (
-            <Button size="sm" variant="outline" asChild>
-              <a href={`/api/export?download=1`}>
-                <FileText className="size-3.5" /> Export CSV
-              </a>
-            </Button>
+            <span className="text-[11px] text-muted-foreground">Validate below to unlock export</span>
           )}
         </div>
       </CardHeader>
