@@ -38,7 +38,35 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ source: 'bundled' }),
-    }).then(r => json<{ ok: boolean; count: number }>(r)),
+    }).then(r => json<{ ok: boolean; count: number; sourceName?: string }>(r)),
+
+  /** Upload a custom input CSV (multipart). Uses XHR to report upload progress. */
+  uploadDataset: (file: File, onProgress?: (pct: number) => void) =>
+    new Promise<{ ok: boolean; count: number; sourceName: string }>((resolve, reject) => {
+      const xhr = new XMLHttpRequest()
+      xhr.open('POST', '/api/dataset')
+      xhr.upload.onprogress = e => {
+        if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100))
+      }
+      xhr.onload = () => {
+        let body: { ok?: boolean; count?: number; sourceName?: string; error?: string }
+        try {
+          body = JSON.parse(xhr.responseText)
+        } catch {
+          reject(new Error(`Upload failed (${xhr.status})`))
+          return
+        }
+        if (xhr.status >= 200 && xhr.status < 300 && body.ok) {
+          resolve({ ok: true, count: body.count ?? 0, sourceName: body.sourceName ?? '' })
+        } else {
+          reject(new Error(body.error ?? `Upload failed (${xhr.status})`))
+        }
+      }
+      xhr.onerror = () => reject(new Error('Network error during upload'))
+      const fd = new FormData()
+      fd.append('file', file)
+      xhr.send(fd)
+    }),
 
   enrichSingle: (sku: string) =>
     fetch('/api/enrich', {

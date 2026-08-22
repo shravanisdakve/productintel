@@ -50,6 +50,11 @@ export default function IntelligencePage() {
   const [selected, setSelected] = useState<ProductAttribute | null>(null)
   const [fileName, setFileName] = useState('')
   const [uploadingDoc, setUploadingDoc] = useState(false)
+  // custom CSV dataset upload
+  const [csvUploading, setCsvUploading] = useState(false)
+  const [csvProgress, setCsvProgress] = useState(0)
+  const [csvDrag, setCsvDrag] = useState(false)
+  const csvInputRef = useRef<HTMLInputElement | null>(null)
 
   // batch state
   const [batchLimit, setBatchLimit] = useState(10)
@@ -82,6 +87,36 @@ export default function IntelligencePage() {
       refreshDataset()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load dataset')
+    }
+  }
+
+  /** Client-side pre-validation, then upload → server parses + validates before importing. */
+  const handleCsvFile = async (file: File) => {
+    setError(null)
+    if (!/\.(csv|txt)$/i.test(file.name)) {
+      setError('Please choose a .csv file')
+      return
+    }
+    if (file.size === 0) {
+      setError('That file is empty')
+      return
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      setError('CSV exceeds the 20 MB limit')
+      return
+    }
+    setCsvUploading(true)
+    setCsvProgress(0)
+    try {
+      await api.uploadDataset(file, pct => setCsvProgress(pct))
+      setSku('')
+      refreshDataset()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'CSV import failed')
+    } finally {
+      setCsvUploading(false)
+      setCsvProgress(0)
+      if (csvInputRef.current) csvInputRef.current.value = ''
     }
   }
 
@@ -160,23 +195,92 @@ export default function IntelligencePage() {
 
         {dataset && !dataset.loaded && (
           <Card className="rounded-md border-amber-200 bg-amber-50/60 shadow-none">
-            <CardContent className="flex flex-col items-start justify-between gap-3 px-5 py-4 sm:flex-row sm:items-center">
+            <CardContent className="flex flex-col gap-3 px-5 py-4">
               <div className="flex items-center gap-3 text-xs text-amber-800">
                 <Info className="size-4 shrink-0" />
-                No dataset loaded. Load the UniHack input CSV to enable enrichment.
+                No dataset loaded. Upload your own input CSV or use the UniHack sample to enable enrichment.
               </div>
-              <Button size="sm" onClick={loadDataset}>
-                <Database className="mr-1 size-3.5" /> Load sample dataset
-              </Button>
+              <div
+                role="button"
+                tabIndex={0}
+                aria-label="Upload CSV dataset"
+                onClick={() => csvInputRef.current?.click()}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    csvInputRef.current?.click()
+                  }
+                }}
+                onDragOver={e => {
+                  e.preventDefault()
+                  setCsvDrag(true)
+                }}
+                onDragLeave={() => setCsvDrag(false)}
+                onDrop={e => {
+                  e.preventDefault()
+                  setCsvDrag(false)
+                  const file = e.dataTransfer.files?.[0]
+                  if (file) void handleCsvFile(file)
+                }}
+                className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-dashed px-4 py-6 text-center transition-colors ${
+                  csvDrag ? 'border-primary bg-primary/5' : 'border-amber-300 bg-white/50 hover:bg-white'
+                }`}
+              >
+                {csvUploading ? (
+                  <>
+                    <Loader2 className="size-5 animate-spin text-amber-700" />
+                    <p className="text-xs font-medium text-amber-900">Uploading… {csvProgress}%</p>
+                    <div className="mt-1 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-amber-200">
+                      <div className="h-full rounded-full bg-amber-600 transition-all" style={{ width: `${csvProgress}%` }} />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <Upload className="size-5 text-amber-700" />
+                    <p className="text-xs font-medium text-amber-900">Drag &amp; drop your CSV here, or click to browse</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Required columns: Mfg_Part_Num, Part_Desc, E1_Brand, Unilog_Brand, DIB_Brand, Part_Manuf · max 20 MB
+                    </p>
+                  </>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="outline" onClick={() => csvInputRef.current?.click()} disabled={csvUploading}>
+                  <Upload className="mr-1 size-3.5" /> Upload CSV
+                </Button>
+                <Button size="sm" onClick={loadDataset} disabled={csvUploading}>
+                  <Database className="mr-1 size-3.5" /> Use UniHack Sample Dataset
+                </Button>
+              </div>
             </CardContent>
           </Card>
         )}
 
         {dataset?.loaded && (
-          <p className="text-xs text-muted-foreground">
-            Dataset ready · <span className="font-medium text-foreground">{dataset.count.toLocaleString()}</span> products from{' '}
-            <span className="font-mono">{dataset.sourceName}</span>
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">
+              Dataset ready · <span className="font-medium text-foreground">{dataset.count.toLocaleString()}</span> products from{' '}
+              <span className="font-mono">{dataset.sourceName}</span>
+            </p>
+            <Button size="sm" variant="outline" onClick={() => csvInputRef.current?.click()} disabled={csvUploading}>
+              {csvUploading ? <Loader2 className="mr-1 size-3.5 animate-spin" /> : <Upload className="mr-1 size-3.5" />} Upload different CSV
+            </Button>
+          </div>
+        )}
+
+        <input
+          ref={csvInputRef}
+          type="file"
+          accept=".csv,.txt,text/csv"
+          className="hidden"
+          onChange={e => {
+            const file = e.target.files?.[0]
+            if (file) void handleCsvFile(file)
+          }}
+        />
+
+        {csvUploading && dataset?.loaded && (
+          <p className="text-xs text-muted-foreground">Uploading… {csvProgress}%</p>
         )}
 
         {error && (
