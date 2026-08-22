@@ -222,6 +222,8 @@ export default function IntelligencePage() {
     }
   }
 
+  const workflowStep = !dataset?.loaded ? 0 : csvReport?.blockingError ? 1 : !(batchProgress && batchProgress.status !== 'running') ? 2 : 3
+
   return (
     <div className="min-h-dvh bg-background">
       <div className="mx-auto max-w-[1440px] space-y-6 px-5 py-6 lg:px-8">
@@ -238,6 +240,8 @@ export default function IntelligencePage() {
             <ShieldCheck className="size-4 text-emerald-600" /> Evidence-first enrichment
           </span>
         </header>
+
+        <WorkflowStrip step={workflowStep} />
 
         {dataset && !dataset.loaded && (
           <Card className="rounded-md border-amber-200 bg-amber-50/60 shadow-none">
@@ -415,6 +419,28 @@ function Database({ className }: { className?: string }) {
       <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
       <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
     </svg>
+  )
+}
+
+/** UPLOAD → VALIDATE → ENRICH → REVIEW → EXPORT — mirrors real app state. */
+function WorkflowStrip({ step }: { step: number }) {
+  const steps = ['Upload', 'Validate', 'Enrich', 'Review', 'Export']
+  return (
+    <div className="flex items-center gap-1 overflow-x-auto rounded-md border border-border bg-background px-3 py-2">
+      {steps.map((label, i) => (
+        <span key={label} className="flex items-center gap-1 whitespace-nowrap">
+          {i > 0 && <ChevronRight className="size-3 shrink-0 text-border" />}
+          <span
+            className={`flex items-center gap-1.5 rounded px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider ${
+              i === step ? 'bg-primary/10 text-primary' : i < step ? 'text-emerald-600' : 'text-muted-foreground/60'
+            }`}
+          >
+            {i < step ? <Check className="size-3" /> : <span className="font-mono">{i + 1}</span>}
+            {label}
+          </span>
+        </span>
+      ))}
+    </div>
   )
 }
 

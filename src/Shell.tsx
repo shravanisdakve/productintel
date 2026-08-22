@@ -14,9 +14,12 @@
  */
 import { useState } from 'react'
 import type { ReactNode } from 'react'
-import { Menu } from 'lucide-react'
+import Link from 'next/link'
+import { usePathname } from 'next/navigation'
+import { BarChart3, BrainCircuit, ClipboardCheck, Menu, PackageSearch } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
+import { cn } from '@/lib/utils'
 
 interface ShellProps {
   /** Sidebar content — e.g. <AppSidebarShell /> or your own nav */
@@ -26,8 +29,17 @@ interface ShellProps {
   children: ReactNode
 }
 
+/** Primary destinations for the thumb-zone bottom bar (mobile only). */
+const BOTTOM_NAV = [
+  { href: '/app', label: 'Home', icon: BarChart3 },
+  { href: '/app/intelligence', label: 'Enrich', icon: BrainCircuit },
+  { href: '/app/catalog', label: 'Catalog', icon: PackageSearch },
+  { href: '/app/validation', label: 'Review', icon: ClipboardCheck },
+]
+
 export function Shell({ sidebar, appName = 'App', children }: ShellProps) {
   const [open, setOpen] = useState(false)
+  const pathname = usePathname()
 
   return (
     <div className="flex min-h-dvh">
@@ -59,6 +71,30 @@ export function Shell({ sidebar, appName = 'App', children }: ShellProps) {
         </div>
 
         {children}
+
+        {/* Mobile bottom nav — thumb-zone primary destinations. */}
+        <nav
+          className="md:hidden sticky bottom-0 z-30 grid grid-cols-4 border-t border-border bg-background"
+          aria-label="Primary"
+        >
+          {BOTTOM_NAV.map(item => {
+            const active =
+              item.href === '/app' ? pathname === '/app' : pathname?.startsWith(item.href)
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={cn(
+                  'flex flex-col items-center gap-0.5 py-2 text-[10px] font-medium transition-colors',
+                  active ? 'text-primary' : 'text-muted-foreground',
+                )}
+              >
+                <item.icon className="size-5" />
+                {item.label}
+              </Link>
+            )
+          })}
+        </nav>
       </main>
     </div>
   )
