@@ -201,7 +201,7 @@ export default function AccountPage() {
                 <Label htmlFor="password">Password</Label>
                 <Input id="password" type="password" value={formPassword} onChange={e => setFormPassword(e.target.value)} placeholder={mode === 'signup' ? 'At least 8 characters' : ''} required minLength={8} />
               </div>
-              {authError && <p className="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{authError}</p>}
+              {authError && <p className="rounded border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs text-destructive">{authError}</p>}
               <Button type="submit" className="w-full" disabled={busyAuth}>
                 {busyAuth ? 'Working…' : mode === 'signin' ? 'Sign in' : 'Create account'}
               </Button>
@@ -273,7 +273,7 @@ export default function AccountPage() {
                     <Input id="pemail" type="email" value={profileEmail} onChange={e => setProfileEmail(e.target.value)} required />
                   </div>
                   {profileMsg && (
-                    <p className={`rounded border px-3 py-2 text-xs ${profileMsg.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-rose-200 bg-rose-50 text-rose-700'}`}>
+                    <p className={`rounded border px-3 py-2 text-xs ${profileMsg.ok ? 'border-success/35 bg-success/10 text-success' : 'border-destructive/35 bg-destructive/10 text-destructive'}`}>
                       {profileMsg.text}
                     </p>
                   )}
@@ -300,7 +300,7 @@ export default function AccountPage() {
                     <Input id="npw" type="password" value={newPw} onChange={e => setNewPw(e.target.value)} required minLength={8} placeholder="At least 8 characters" />
                   </div>
                   {pwMsg && (
-                    <p className={`rounded border px-3 py-2 text-xs ${pwMsg.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-rose-200 bg-rose-50 text-rose-700'}`}>
+                    <p className={`rounded border px-3 py-2 text-xs ${pwMsg.ok ? 'border-success/35 bg-success/10 text-success' : 'border-destructive/35 bg-destructive/10 text-destructive'}`}>
                       {pwMsg.text}
                     </p>
                   )}

@@ -63,11 +63,11 @@ function NavItem({ item, collapsed }: { item: NavItemDef; collapsed: boolean }) 
         'flex items-center gap-2.5 rounded-md text-sm transition-colors cursor-pointer',
         collapsed ? 'justify-center w-8 h-8 mx-auto' : 'px-3 py-2 w-full',
         isActive
-          ? 'bg-accent text-foreground font-medium'
-          : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+          ? 'bg-sidebar-accent text-sidebar-accent-foreground font-medium ring-1 ring-inset ring-border-active'
+          : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
       )}
     >
-      <span className="shrink-0">{item.icon}</span>
+      <span className={cn('shrink-0', isActive && 'text-primary')}>{item.icon}</span>
       {!collapsed && <span className="truncate">{item.label}</span>}
     </Link>
   )
@@ -138,13 +138,16 @@ export function AppSidebarShell() {
           )}
         >
           {!collapsed && (
-            <>
-              <Image src="/logo.png" alt="ProductIntel logo" width={28} height={28} className="h-7 w-7 shrink-0 rounded-md object-cover" />
-              <span className="flex-1 font-semibold text-sm truncate">ProductIntel</span>
-            </>
+            <Link href="/app" className="flex items-center gap-2 flex-1 min-w-0">
+              <Image src="/brand/logo-primary.svg" alt="ProductIntel" width={160} height={40} className="h-7 w-auto dark:hidden" priority />
+              <Image src="/brand/logo-primary-dark.svg" alt="ProductIntel" width={160} height={40} className="h-7 w-auto hidden dark:block" priority />
+            </Link>
           )}
           {collapsed && (
-            <Image src="/logo.png" alt="ProductIntel logo" width={24} height={24} className="mb-1 h-6 w-6 shrink-0 rounded object-cover" />
+            <Link href="/app" className="flex justify-center">
+              <Image src="/brand/symbol-mark.svg" alt="ProductIntel" width={24} height={24} className="h-6 w-6 dark:hidden" priority />
+              <Image src="/brand/symbol-mark-dark.svg" alt="ProductIntel" width={24} height={24} className="h-6 w-6 hidden dark:block" priority />
+            </Link>
           )}
           <Tooltip>
             <TooltipTrigger asChild>
@@ -192,7 +195,7 @@ export function AppSidebarShell() {
             collapsed ? (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Link href="/app/account" className="flex items-center justify-center h-8 w-8 rounded-md hover:bg-accent transition-colors cursor-pointer">
+                  <Link href="/app/account" className="flex items-center justify-center h-8 w-8 rounded-md hover:bg-secondary transition-colors cursor-pointer">
                     <Avatar className="h-6 w-6 shrink-0">
                       <AvatarFallback className="text-[10px] bg-primary/10 text-primary">{initials}</AvatarFallback>
                     </Avatar>
@@ -201,7 +204,7 @@ export function AppSidebarShell() {
                 <TooltipContent side="right">{user.name} · {user.email}</TooltipContent>
               </Tooltip>
             ) : (
-              <Link href="/app/account" className="flex items-center gap-2 rounded-md hover:bg-accent transition-colors cursor-pointer w-full px-2 py-1.5">
+              <Link href="/app/account" className="flex items-center gap-2 rounded-md hover:bg-secondary transition-colors cursor-pointer w-full px-2 py-1.5">
                 <Avatar className="h-6 w-6 shrink-0">
                   <AvatarFallback className="text-[10px] bg-primary/10 text-primary">{initials}</AvatarFallback>
                 </Avatar>
@@ -214,14 +217,14 @@ export function AppSidebarShell() {
           ) : collapsed ? (
             <Tooltip>
               <TooltipTrigger asChild>
-                <Link href="/app/account" className="flex items-center justify-center h-8 w-8 rounded-md hover:bg-accent transition-colors cursor-pointer">
+                <Link href="/app/account" className="flex items-center justify-center h-8 w-8 rounded-md hover:bg-secondary transition-colors cursor-pointer">
                   <UserRound className="h-4 w-4 shrink-0 text-muted-foreground" />
                 </Link>
               </TooltipTrigger>
               <TooltipContent side="right">Sign in</TooltipContent>
             </Tooltip>
           ) : (
-            <Link href="/app/account" className="flex items-center gap-2 rounded-md hover:bg-accent transition-colors cursor-pointer w-full px-2 py-1.5">
+            <Link href="/app/account" className="flex items-center gap-2 rounded-md hover:bg-secondary transition-colors cursor-pointer w-full px-2 py-1.5">
               <span className="flex items-center justify-center h-6 w-6 rounded-full bg-muted shrink-0">
                 <LogIn className="h-3.5 w-3.5 text-muted-foreground" />
               </span>

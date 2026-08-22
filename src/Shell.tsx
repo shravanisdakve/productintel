@@ -38,7 +38,7 @@ const BOTTOM_NAV = [
   { href: '/app/validation', label: 'Review', icon: ClipboardCheck },
 ]
 
-export function Shell({ sidebar, appName = 'App', children }: ShellProps) {
+export function Shell({ sidebar, children }: ShellProps) {
   const [open, setOpen] = useState(false)
   const pathname = usePathname()
 
@@ -58,9 +58,11 @@ export function Shell({ sidebar, appName = 'App', children }: ShellProps) {
       {/* Main content column */}
       <main className="flex flex-1 min-w-0 flex-col">
         {/* Mobile header — logo + app name + hamburger, only shown below md. */}
-        <div className="md:hidden flex items-center gap-3 px-4 h-14 border-b border-border bg-background sticky top-0 z-30">
-          <Image src="/logo.png" alt="ProductIntel logo" width={28} height={28} priority className="h-7 w-7 rounded-md object-cover" />
-          <span className="flex-1 font-semibold text-sm">{appName}</span>
+        <div className="md:hidden flex items-center justify-between px-4 h-14 border-b border-border bg-background sticky top-0 z-30">
+          <Link href="/app" className="flex items-center gap-2">
+            <Image src="/brand/logo-primary.svg" alt="ProductIntel" width={140} height={35} priority className="h-7 w-auto dark:hidden" />
+            <Image src="/brand/logo-primary-dark.svg" alt="ProductIntel" width={140} height={35} priority className="h-7 w-auto hidden dark:block" />
+          </Link>
           <Button
             variant="ghost"
             size="icon"

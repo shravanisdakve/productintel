@@ -15,9 +15,9 @@ type SortKey = 'iq-desc' | 'iq-asc' | 'name' | 'sku'
 const PAGE_SIZE = 25
 
 const STATUS_STYLES: Record<string, string> = {
-  Validated: 'border-emerald-200 bg-emerald-50 text-emerald-700',
-  'Needs review': 'border-amber-200 bg-amber-50 text-amber-700',
-  Invalid: 'border-rose-200 bg-rose-50 text-rose-700',
+  Validated: 'border-success/35 bg-success/10 text-success',
+  'Needs review': 'border-warning/35 bg-warning/10 text-warning',
+  Invalid: 'border-destructive/35 bg-destructive/10 text-destructive',
 }
 
 export default function CatalogPage() {
@@ -99,7 +99,7 @@ export default function CatalogPage() {
               <CardContent className="flex flex-wrap items-center gap-2 px-5 py-3">
                 <div className="relative min-w-[200px] flex-1">
                   <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                  <Input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search product, SKU, manufacturer…" className="h-8 pl-8 text-xs" />
+                  <Input id="catalog-search" name="catalogSearch" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search product, SKU, manufacturer…" className="h-8 pl-8 text-xs" />
                 </div>
                 <select value={status} onChange={e => setStatus(e.target.value as StatusFilter)} className={selectCls} aria-label="Filter by validation status">
                   <option value="all">All statuses</option>

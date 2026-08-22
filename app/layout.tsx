@@ -11,7 +11,9 @@ export const metadata: Metadata = {
   },
 }
 
-const themeInitScript = `(function(){try{var t=localStorage.getItem('theme');var d=t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.classList.toggle('dark',d);}catch(e){}})();`
+// ProductIntel ships a permanent industrial-dark theme: both token roots are
+// dark, and the `dark` class stays on so all `dark:` variants are consistent.
+const themeInitScript = `(function(){try{document.documentElement.classList.add('dark');}catch(e){}})();`
 
 export default function RootLayout({
   children,

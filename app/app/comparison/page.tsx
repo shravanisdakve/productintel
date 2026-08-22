@@ -127,9 +127,9 @@ export default function ComparisonPage() {
                     <p className="mt-1 text-xs text-muted-foreground">Normalized values from extracted evidence.</p>
                   </div>
                   <div className="flex gap-3 text-[10px] text-muted-foreground">
-                    <span className="inline-flex items-center gap-1"><Check className="size-3 text-emerald-600" /> Match</span>
-                    <span className="inline-flex items-center gap-1"><AlertTriangle className="size-3 text-amber-600" /> Difference</span>
-                    <span className="inline-flex items-center gap-1"><HelpCircle className="size-3 text-slate-500" /> Missing</span>
+                    <span className="inline-flex items-center gap-1"><Check className="size-3 text-success" /> Match</span>
+                    <span className="inline-flex items-center gap-1"><AlertTriangle className="size-3 text-warning" /> Difference</span>
+                    <span className="inline-flex items-center gap-1"><HelpCircle className="size-3 text-muted-foreground" /> Missing</span>
                   </div>
                 </div>
               </CardHeader>
@@ -151,9 +151,9 @@ export default function ComparisonPage() {
                         <td className="px-5 py-3 font-mono">{r.b ?? <span className="text-muted-foreground">Not found</span>}</td>
                         <td className="px-5 py-3">
                           {r.signal === 'match' ? (
-                            <span className="inline-flex items-center gap-1 text-emerald-600"><Check className="size-3.5" /> Matching</span>
+                            <span className="inline-flex items-center gap-1 text-success"><Check className="size-3.5" /> Matching</span>
                           ) : r.signal === 'diff' ? (
-                            <span className="inline-flex items-center gap-1 text-amber-600"><AlertTriangle className="size-3.5" /> Different</span>
+                            <span className="inline-flex items-center gap-1 text-warning"><AlertTriangle className="size-3.5" /> Different</span>
                           ) : (
                             <span className="inline-flex items-center gap-1 text-muted-foreground"><HelpCircle className="size-3.5" /> Missing</span>
                           )}

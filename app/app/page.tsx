@@ -106,25 +106,25 @@ export default function DashboardHome() {
 
   const metricCards = [
     { label: 'Total Products', value: metrics.totalProducts, note: metrics.totalProductsNote, icon: PackageCheck, color: 'text-primary' },
-    { label: 'Enriched Products', value: metrics.enrichedProducts, note: hasRun ? 'via enrichment pipeline' : 'No enrichment run yet', icon: Sparkles, color: 'text-emerald-600' },
-    { label: 'Pending', value: hasRun && derived ? String(derived.pending) : '—', note: hasRun ? 'rows not yet enriched' : 'No enrichment run yet', icon: Clock, color: 'text-slate-500' },
-    { label: 'Failed', value: hasRun && derived ? String(derived.failed) : '—', note: hasRun ? 'captured per-product errors' : 'No enrichment run yet', icon: XCircle, color: 'text-rose-600' },
-    { label: 'Needs Review', value: metrics.needsReview, note: hasRun ? 'human-in-the-loop queue' : 'No enrichment run yet', icon: AlertTriangle, color: 'text-amber-600' },
-    { label: 'Data Conflicts', value: metrics.conflicts, note: hasRun ? 'both sources preserved' : 'No enrichment run yet', icon: FileWarning, color: 'text-rose-600' },
-    { label: 'Unknown Attributes', value: hasRun && derived ? String(derived.unknownAttrs) : '—', note: hasRun ? 'no evidence found — left null' : 'No enrichment run yet', icon: CircleSlash, color: 'text-slate-500' },
+    { label: 'Enriched Products', value: metrics.enrichedProducts, note: hasRun ? 'via enrichment pipeline' : 'No enrichment run yet', icon: Sparkles, color: 'text-success' },
+    { label: 'Pending', value: hasRun && derived ? String(derived.pending) : '—', note: hasRun ? 'rows not yet enriched' : 'No enrichment run yet', icon: Clock, color: 'text-muted-foreground' },
+    { label: 'Failed', value: hasRun && derived ? String(derived.failed) : '—', note: hasRun ? 'captured per-product errors' : 'No enrichment run yet', icon: XCircle, color: 'text-destructive' },
+    { label: 'Needs Review', value: metrics.needsReview, note: hasRun ? 'human-in-the-loop queue' : 'No enrichment run yet', icon: AlertTriangle, color: 'text-warning' },
+    { label: 'Data Conflicts', value: metrics.conflicts, note: hasRun ? 'both sources preserved' : 'No enrichment run yet', icon: FileWarning, color: 'text-destructive' },
+    { label: 'Unknown Attributes', value: hasRun && derived ? String(derived.unknownAttrs) : '—', note: hasRun ? 'no evidence found — left null' : 'No enrichment run yet', icon: CircleSlash, color: 'text-muted-foreground' },
     { label: 'Avg Product IQ', value: metrics.avgIq, note: hasRun ? 'computed from evidence' : 'No enrichment run yet', icon: CircleGauge, color: 'text-primary' },
-    { label: 'Completeness', value: metrics.avgCompleteness, note: hasRun ? 'probed specs with values' : 'No enrichment run yet', icon: TrendingUp, color: 'text-emerald-600' },
-    { label: 'Confidence', value: hasRun && derived ? `${derived.confidence}%` : '—', note: hasRun ? 'evidence-weighted average' : 'No enrichment run yet', icon: ShieldCheck, color: 'text-emerald-600' },
-    { label: 'Evidence Coverage', value: hasRun && derived ? `${derived.coverage}%` : '—', note: hasRun ? 'attributes backed by indexed documents' : 'No enrichment run yet', icon: Database, color: 'text-sky-600' },
-    { label: 'Validation State', value: hasRun && issueStats ? (issueStats.total === 0 ? 'Clear' : `${issueStats.open} open`) : '—', note: hasRun && issueStats ? `${issueStats.total} issue(s) detected · ${issueStats.open} open` : 'No enrichment run yet', icon: ListChecks, color: hasRun && issueStats?.open === 0 ? 'text-emerald-600' : 'text-amber-600' },
+    { label: 'Completeness', value: metrics.avgCompleteness, note: hasRun ? 'probed specs with values' : 'No enrichment run yet', icon: TrendingUp, color: 'text-success' },
+    { label: 'Confidence', value: hasRun && derived ? `${derived.confidence}%` : '—', note: hasRun ? 'evidence-weighted average' : 'No enrichment run yet', icon: ShieldCheck, color: 'text-success' },
+    { label: 'Evidence Coverage', value: hasRun && derived ? `${derived.coverage}%` : '—', note: hasRun ? 'attributes backed by indexed documents' : 'No enrichment run yet', icon: Database, color: 'text-primary' },
+    { label: 'Validation State', value: hasRun && issueStats ? (issueStats.total === 0 ? 'Clear' : `${issueStats.open} open`) : '—', note: hasRun && issueStats ? `${issueStats.total} issue(s) detected · ${issueStats.open} open` : 'No enrichment run yet', icon: ListChecks, color: hasRun && issueStats?.open === 0 ? 'text-success' : 'text-warning' },
   ]
 
   const health = hasRun && derived
     ? [
         { label: 'Completeness', value: derived.completeness, tone: 'bg-primary', detail: 'Probed specifications with values' },
-        { label: 'Confidence', value: derived.confidence, tone: 'bg-emerald-500', detail: 'Evidence-weighted attribute confidence' },
-        { label: 'Validation status', value: derived.validationPct, tone: 'bg-amber-500', detail: `${derived.validated} products validated` },
-        { label: 'Source coverage', value: derived.coverage, tone: 'bg-sky-500', detail: 'Attributes backed by indexed documents' },
+        { label: 'Confidence', value: derived.confidence, tone: 'bg-success', detail: 'Evidence-weighted attribute confidence' },
+        { label: 'Validation status', value: derived.validationPct, tone: 'bg-warning', detail: `${derived.validated} products validated` },
+        { label: 'Source coverage', value: derived.coverage, tone: 'bg-primary', detail: 'Attributes backed by indexed documents' },
       ]
     : null
 
@@ -160,8 +160,8 @@ export default function DashboardHome() {
             <p className="mt-1 text-sm text-muted-foreground">Monitor catalog quality, evidence coverage, and enrichment operations.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className={`inline-flex items-center gap-2 rounded border px-3 py-1.5 text-xs font-medium ${hasRun ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-50 text-slate-600'}`}>
-              <span className={`h-1.5 w-1.5 rounded-full ${hasRun ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+            <span className={`inline-flex items-center gap-2 rounded border px-3 py-1.5 text-xs font-medium ${hasRun ? 'border-success/35 bg-success/10 text-success' : 'border-border-subtle bg-muted text-muted-foreground'}`}>
+              <span className={`h-1.5 w-1.5 rounded-full ${hasRun ? 'bg-success' : 'bg-faint'}`} />
               {hasRun ? `Processed · ${products.length.toLocaleString()} enriched` : 'No enrichment run yet'}
             </span>
             {!hasRun && dataset && (
@@ -202,12 +202,12 @@ export default function DashboardHome() {
               <div className="flex items-center gap-3">
                 {(() => {
                   const tone =
-                    lastRun.status === 'completed' ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    : lastRun.status === 'failed' ? 'bg-rose-50 text-rose-700 border-rose-200'
-                    : 'bg-amber-50 text-amber-700 border-amber-200'
+                    lastRun.status === 'completed' ? 'bg-success/10 text-success border-success/35'
+                    : lastRun.status === 'failed' ? 'bg-destructive/10 text-destructive border-destructive/35'
+                    : 'bg-warning/10 text-warning border-warning/35'
                   return (
                     <span className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[11px] font-medium capitalize ${tone}`}>
-                      <span className={`h-1.5 w-1.5 rounded-full ${lastRun.status === 'completed' ? 'bg-emerald-500' : lastRun.status === 'failed' ? 'bg-rose-500' : 'animate-pulse bg-amber-500'}`} />
+                      <span className={`h-1.5 w-1.5 rounded-full ${lastRun.status === 'completed' ? 'bg-success' : lastRun.status === 'failed' ? 'bg-destructive' : 'animate-pulse bg-warning'}`} />
                       {lastRun.status}
                     </span>
                   )
@@ -230,13 +230,13 @@ export default function DashboardHome() {
                 <div className="w-40">
                   <div className="h-1.5 overflow-hidden rounded-full bg-muted">
                     <div
-                      className={`h-full rounded-full ${lastRun.status === 'failed' ? 'bg-rose-500' : lastRun.status === 'completed' ? 'bg-emerald-500' : 'bg-amber-500'}`}
+                      className={`h-full rounded-full ${lastRun.status === 'failed' ? 'bg-destructive' : lastRun.status === 'completed' ? 'bg-success' : 'bg-warning'}`}
                       style={{ width: `${lastRun.total ? Math.round((lastRun.processed / lastRun.total) * 100) : 0}%` }}
                     />
                   </div>
                   <div className="mt-1.5 flex justify-between text-[11px] text-muted-foreground">
-                    <span className="text-emerald-600">{lastRun.succeeded.toLocaleString()} ok</span>
-                    <span className={lastRun.failed > 0 ? 'font-medium text-rose-600' : ''}>{lastRun.failed.toLocaleString()} failed</span>
+                    <span className="text-success">{lastRun.succeeded.toLocaleString()} ok</span>
+                    <span className={lastRun.failed > 0 ? 'font-medium text-destructive' : ''}>{lastRun.failed.toLocaleString()} failed</span>
                     <span>{Math.max(lastRun.total - lastRun.processed, 0).toLocaleString()} pending</span>
                   </div>
                 </div>
@@ -272,36 +272,36 @@ export default function DashboardHome() {
             )}
           </Card>
 
-          <Card className="rounded-md border-border/80 bg-primary text-primary-foreground shadow-none">
+          <Card className="rounded-md border-border bg-elevated shadow-none">
             <CardHeader className="px-5 py-5">
               <div className="flex items-center gap-2">
-                <ShieldCheck className="size-5" />
+                <ShieldCheck className="size-5 text-primary" />
                 <CardTitle className="text-sm">Product IQ snapshot</CardTitle>
               </div>
-              <p className="mt-2 text-xs text-primary-foreground/70">Transparent scoring keeps every commerce record accountable.</p>
+              <p className="mt-2 text-xs text-muted-foreground">Transparent scoring keeps every commerce record accountable.</p>
             </CardHeader>
             <CardContent className="px-5 pb-5">
               <div className="flex items-end gap-3">
-                <span className="text-5xl font-semibold tracking-tight">{avgIq ?? '—'}</span>
-                <span className="pb-1 text-sm text-primary-foreground/70">{hasRun ? '/ 100 average' : 'No enrichment run yet'}</span>
+                <span className="text-5xl font-semibold tracking-tight text-primary">{avgIq ?? '—'}</span>
+                <span className="pb-1 text-sm text-muted-foreground">{hasRun ? '/ 100 average' : 'No enrichment run yet'}</span>
               </div>
               {hasRun && (
-                <div className="mt-5 grid grid-cols-3 gap-2 border-t border-primary-foreground/15 pt-4 text-xs">
+                <div className="mt-5 grid grid-cols-3 gap-2 border-t border-border-subtle pt-4 text-xs">
                   <div>
-                    <p className="text-primary-foreground/60">Completeness</p>
+                    <p className="text-faint">Completeness</p>
                     <p className="mt-1 font-semibold">{health?.[0].value}%</p>
                   </div>
                   <div>
-                    <p className="text-primary-foreground/60">Confidence</p>
+                    <p className="text-faint">Confidence</p>
                     <p className="mt-1 font-semibold">{health?.[1].value}%</p>
                   </div>
                   <div>
-                    <p className="text-primary-foreground/60">Coverage</p>
+                    <p className="text-faint">Coverage</p>
                     <p className="mt-1 font-semibold">{health?.[3].value}%</p>
                   </div>
                 </div>
               )}
-              <Link href="/app/intelligence" className="mt-5 flex items-center justify-between border-t border-primary-foreground/15 pt-4 text-xs font-medium hover:text-primary-foreground/80">
+              <Link href="/app/intelligence" className="mt-5 flex items-center justify-between border-t border-border-subtle pt-4 text-xs font-medium text-primary hover:text-primary-hover">
                 Inspect scored record <ChevronRight className="size-4" />
               </Link>
             </CardContent>
@@ -372,7 +372,7 @@ export default function DashboardHome() {
 }
 
 function StatusPill({ children, tone }: { children: string; tone: AttentionItem['tone'] }) {
-  const styles = { warning: 'bg-amber-50 text-amber-700 border-amber-200', danger: 'bg-rose-50 text-rose-700 border-rose-200', info: 'bg-blue-50 text-blue-700 border-blue-200' }
+  const styles = { warning: 'bg-warning/10 text-warning border-warning/35', danger: 'bg-destructive/10 text-destructive border-destructive/35', info: 'bg-primary/10 text-primary border-primary/35' }
   return <span className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-medium ${styles[tone]}`}>{children}</span>
 }
 

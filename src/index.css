@@ -5,86 +5,113 @@
 
 /* ═══════════════════════════════════════════════════════════════════════════
    THE ONLY design-tokens file. This single file owns the whole app's visual
-   identity — colors, radius, fonts, shadows, light + dark. To re-theme the app
-   (e.g. "make it a Supabase theme"), edit the token VALUES in :root and .dark
-   below. Nothing else. No second config file, no component edits, no library
-   theme layer. Values are oklch(); the @theme inline block maps them to Tailwind
-   utilities (bg-primary, text-foreground, border-border, …) in this same file.
+   identity — colors, radius, fonts, shadows. ProductIntel theme: premium
+   industrial intelligence — dark navy base, restrained semantic accents.
+   Blue = action/intelligence · Teal = verified/trusted · Amber = review ·
+   Red = conflict/failure · Blue-gray = neutral/unknown.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 /* ── Design tokens — the ONLY place the app's visual identity is defined.
    Re-theme the whole app by editing the values in :root (+ .dark). No other file. ── */
 :root {
-  --background: oklch(0.982 0.004 247.8);
-  --foreground: oklch(0.218 0.035 263.2);
-  --card: oklch(0.998 0.002 247.8);
-  --card-foreground: oklch(0.218 0.035 263.2);
-  --popover: oklch(0.998 0.002 247.8);
-  --popover-foreground: oklch(0.218 0.035 263.2);
-  --primary: oklch(0.438 0.145 255.4);
-  --primary-foreground: oklch(0.985 0.004 247.8);
-  --secondary: oklch(0.944 0.014 245.8);
-  --secondary-foreground: oklch(0.315 0.063 261.4);
-  --muted: oklch(0.952 0.008 247.8);
-  --muted-foreground: oklch(0.515 0.036 260.5);
-  --accent: oklch(0.913 0.046 235.4);
-  --accent-foreground: oklch(0.285 0.065 255.2);
-  --destructive: oklch(0.578 0.189 27.4);
-  --destructive-foreground: oklch(0.985 0.004 247.8);
-  --border: oklch(0.884 0.018 247.8);
-  --input: oklch(0.884 0.018 247.8);
-  --ring: oklch(0.438 0.145 255.4);
-  --chart-1: oklch(0.438 0.145 255.4);
-  --chart-2: oklch(0.651 0.145 164.8);
-  --chart-3: oklch(0.715 0.132 72.4);
-  --chart-4: oklch(0.625 0.152 31.8);
-  --chart-5: oklch(0.556 0.128 309.8);
-  --sidebar: oklch(0.967 0.008 248.4);
-  --sidebar-foreground: oklch(0.286 0.049 261.2);
-  --sidebar-primary: oklch(0.438 0.145 255.4);
-  --sidebar-primary-foreground: oklch(0.985 0.004 247.8);
-  --sidebar-accent: oklch(0.913 0.046 235.4);
-  --sidebar-accent-foreground: oklch(0.285 0.065 255.2);
-  --sidebar-border: oklch(0.884 0.018 247.8);
-  --sidebar-ring: oklch(0.438 0.145 255.4);
+  /* Surfaces */
+  --background: #070D18;            /* app background */
+  --foreground: #E6EDF7;            /* primary text */
+  --card: #101A2A;                  /* primary cards/panels */
+  --card-foreground: #E6EDF7;
+  --popover: #142238;               /* elevated cards/panels */
+  --popover-foreground: #E6EDF7;
+  --card-elevated: #142238;         /* elevated panel surface */
+  --secondary: #1A293C;             /* subtle divider/surface tone */
+  --secondary-foreground: #C9D4E4;
+  --muted: #111D2E;                 /* input backgrounds / recessed areas */
+  --muted-foreground: #8B9AB0;      /* secondary text */
+  --faint: #5F6F84;                 /* muted text */
+
+  /* Brand / actions */
+  --primary: #38A8E8;               /* primary blue */
+  --primary-hover: #52B8F0;
+  --primary-deep: #087FBD;
+  --primary-foreground: #06121F;    /* dark text on blue fills */
+
+  /* Semantic signals */
+  --success: #20C997;               /* verified / trusted / completed */
+  --warning: #F5A623;               /* needs review / pending human attention */
+  --destructive: #F43F5E;           /* conflicts / failures / critical */
+
+  /* Borders */
+  --border: #22334A;                /* default border */
+  --border-subtle: #1A293C;         /* subtle border/divider */
+  --border-active: #2B6F9F;         /* active/selected border */
+  --input: #111D2E;                 /* input background */
+  --ring: #38A8E8;
+
+  /* Charts */
+  --chart-1: #38A8E8;
+  --chart-2: #20C997;
+  --chart-3: #F5A623;
+  --chart-4: #087FBD;
+  --chart-5: #5F6F84;
+
+  /* Sidebar */
+  --sidebar: #09111F;
+  --sidebar-foreground: #E6EDF7;
+  --sidebar-primary: #38A8E8;
+  --sidebar-primary-foreground: #06121F;
+  --sidebar-accent: #10304A;        /* active navigation background */
+  --sidebar-accent-foreground: #E6EDF7;
+  --sidebar-border: #1A293C;
+  --sidebar-ring: #38A8E8;
 
   --radius: 0.45rem;
   --font-sans: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
   --font-serif: 'Lora', ui-serif, Georgia, serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
-  --shadow-sm: 0 1px 2px 0 oklch(0.25 0.03 260 / 0.05);
-  --shadow-md: 0 5px 16px -10px oklch(0.25 0.03 260 / 0.18);
-  --shadow-lg: 0 14px 35px -18px oklch(0.25 0.03 260 / 0.24);
+  --shadow-sm: 0 1px 2px 0 rgb(2 6 14 / 0.4);
+  --shadow-md: 0 5px 16px -10px rgb(2 6 14 / 0.55);
+  --shadow-lg: 0 14px 35px -18px rgb(2 6 14 / 0.65);
 }
 
+/* The app ships dark-only: both roots share the same industrial navy system. */
 .dark {
-  --background: oklch(0.166 0.026 260.8);
-  --foreground: oklch(0.93 0.012 247.8);
-  --card: oklch(0.208 0.031 260.5);
-  --card-foreground: oklch(0.93 0.012 247.8);
-  --popover: oklch(0.208 0.031 260.5);
-  --popover-foreground: oklch(0.93 0.012 247.8);
-  --primary: oklch(0.69 0.132 240.2);
-  --primary-foreground: oklch(0.17 0.026 260.8);
-  --secondary: oklch(0.255 0.033 259.4);
-  --secondary-foreground: oklch(0.84 0.018 247.8);
-  --muted: oklch(0.242 0.029 260.2);
-  --muted-foreground: oklch(0.68 0.025 253.8);
-  --accent: oklch(0.282 0.055 247.6);
-  --accent-foreground: oklch(0.88 0.022 245.5);
-  --destructive: oklch(0.68 0.164 25.8);
-  --destructive-foreground: oklch(0.17 0.026 260.8);
-  --border: oklch(0.34 0.035 259.6);
-  --input: oklch(0.34 0.035 259.6);
-  --ring: oklch(0.69 0.132 240.2);
-  --sidebar: oklch(0.198 0.029 260.6);
-  --sidebar-foreground: oklch(0.88 0.018 247.8);
-  --sidebar-primary: oklch(0.69 0.132 240.2);
-  --sidebar-primary-foreground: oklch(0.17 0.026 260.8);
-  --sidebar-accent: oklch(0.282 0.055 247.6);
-  --sidebar-accent-foreground: oklch(0.88 0.022 245.5);
-  --sidebar-border: oklch(0.34 0.035 259.6);
-  --sidebar-ring: oklch(0.69 0.132 240.2);
+  --background: #070D18;
+  --foreground: #E6EDF7;
+  --card: #101A2A;
+  --card-foreground: #E6EDF7;
+  --popover: #142238;
+  --popover-foreground: #E6EDF7;
+  --card-elevated: #142238;
+  --secondary: #1A293C;
+  --secondary-foreground: #C9D4E4;
+  --muted: #111D2E;
+  --muted-foreground: #8B9AB0;
+  --faint: #5F6F84;
+  --primary: #38A8E8;
+  --primary-hover: #52B8F0;
+  --primary-deep: #087FBD;
+  --primary-foreground: #06121F;
+  --success: #20C997;
+  --warning: #F5A623;
+  --destructive: #F43F5E;
+  --destructive-foreground: #160A0E;
+  --border: #22334A;
+  --border-subtle: #1A293C;
+  --border-active: #2B6F9F;
+  --input: #111D2E;
+  --ring: #38A8E8;
+  --chart-1: #38A8E8;
+  --chart-2: #20C997;
+  --chart-3: #F5A623;
+  --chart-4: #087FBD;
+  --chart-5: #5F6F84;
+  --sidebar: #09111F;
+  --sidebar-foreground: #E6EDF7;
+  --sidebar-primary: #38A8E8;
+  --sidebar-primary-foreground: #06121F;
+  --sidebar-accent: #10304A;
+  --sidebar-accent-foreground: #E6EDF7;
+  --sidebar-border: #1A293C;
+  --sidebar-ring: #38A8E8;
 }
 
 /* ── Token → utility mapping (Tailwind v4). Same file as the values above. ── */
@@ -95,17 +122,23 @@
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
+  --color-elevated: var(--card-elevated);
   --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-deep: var(--primary-deep);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
+  --color-faint: var(--faint);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-active: var(--border-active);
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-chart-1: var(--chart-1);

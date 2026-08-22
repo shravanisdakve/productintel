@@ -58,8 +58,8 @@ export default function KnowledgePage() {
         </header>
 
         {error && (
-          <Card className="rounded-md border-rose-200 bg-rose-50/60 shadow-none">
-            <CardContent className="flex items-center gap-2 px-5 py-3 text-xs text-rose-700">
+          <Card className="rounded-md border-destructive/35 bg-destructive/10 shadow-none">
+            <CardContent className="flex items-center gap-2 px-5 py-3 text-xs text-destructive">
               <AlertTriangle className="size-4 shrink-0" /> {error}
             </CardContent>
           </Card>
@@ -88,6 +88,8 @@ export default function KnowledgePage() {
                 ))}
               </select>
               <Input
+                id="doc-skus"
+                name="associatedSkus"
                 value={skus}
                 onChange={e => setSkus(e.target.value)}
                 placeholder="Associate SKUs (comma-separated)"
@@ -150,24 +152,24 @@ export default function KnowledgePage() {
                     <td className="px-5 py-4 font-mono">{d.chunkCount || '—'}</td>
                     <td className="px-5 py-4">
                       {d.status === 'Indexed' && (
-                        <span className="inline-flex items-center gap-1 text-emerald-600">
+                        <span className="inline-flex items-center gap-1 text-success">
                           <CheckCircle2 className="size-3.5" /> Indexed
                         </span>
                       )}
                       {d.status === 'Processing' && (
-                        <span className="inline-flex items-center gap-1 text-amber-600">
+                        <span className="inline-flex items-center gap-1 text-warning">
                           <Loader2 className="size-3.5 animate-spin" /> Processing
                         </span>
                       )}
                       {d.status === 'Failed' && (
-                        <span className="inline-flex items-center gap-1 text-rose-600">
+                        <span className="inline-flex items-center gap-1 text-destructive">
                           <AlertTriangle className="size-3.5" /> Failed
                         </span>
                       )}
                     </td>
                     <td className="px-5 py-4 font-mono text-muted-foreground">{new Date(d.uploadDate).toLocaleDateString()}</td>
                     <td className="px-5 py-4 text-right">
-                      <button onClick={() => remove(d.id)} className="text-muted-foreground hover:text-rose-600" aria-label={`Delete ${d.name}`}>
+                      <button onClick={() => remove(d.id)} className="text-muted-foreground hover:text-destructive" aria-label={`Delete ${d.name}`}>
                         <Trash2 className="size-3.5" />
                       </button>
                     </td>

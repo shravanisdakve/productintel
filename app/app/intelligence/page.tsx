@@ -237,16 +237,16 @@ export default function IntelligencePage() {
             <p className="mt-1 text-sm text-muted-foreground">Turn fragmented industrial product data into commerce-ready intelligence.</p>
           </div>
           <span className="hidden items-center gap-2 text-xs text-muted-foreground sm:flex">
-            <ShieldCheck className="size-4 text-emerald-600" /> Evidence-first enrichment
+            <ShieldCheck className="size-4 text-success" /> Evidence-first enrichment
           </span>
         </header>
 
         <WorkflowStrip step={workflowStep} />
 
         {dataset && !dataset.loaded && (
-          <Card className="rounded-md border-amber-200 bg-amber-50/60 shadow-none">
+          <Card className="rounded-md border-warning/35 bg-warning/10 shadow-none">
             <CardContent className="flex flex-col gap-3 px-5 py-4">
-              <div className="flex items-center gap-3 text-xs text-amber-800">
+              <div className="flex items-center gap-3 text-xs text-warning">
                 <Info className="size-4 shrink-0" />
                 No dataset loaded. Upload your own input CSV or use the UniHack sample to enable enrichment.
               </div>
@@ -273,21 +273,21 @@ export default function IntelligencePage() {
                   if (file) void handleCsvFile(file)
                 }}
                 className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-dashed px-4 py-6 text-center transition-colors ${
-                  csvDrag ? 'border-primary bg-primary/5' : 'border-amber-300 bg-white/50 hover:bg-white'
+                  csvDrag ? 'border-primary bg-primary/5' : 'border-warning/40 bg-input hover:bg-elevated'
                 }`}
               >
                 {csvUploading ? (
                   <>
-                    <Loader2 className="size-5 animate-spin text-amber-700" />
-                    <p className="text-xs font-medium text-amber-900">Uploading… {csvProgress}%</p>
-                    <div className="mt-1 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-amber-200">
-                      <div className="h-full rounded-full bg-amber-600 transition-all" style={{ width: `${csvProgress}%` }} />
+                    <Loader2 className="size-5 animate-spin text-warning" />
+                    <p className="text-xs font-medium text-warning">Uploading… {csvProgress}%</p>
+                    <div className="mt-1 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-warning/20">
+                      <div className="h-full rounded-full bg-warning transition-all" style={{ width: `${csvProgress}%` }} />
                     </div>
                   </>
                 ) : (
                   <>
-                    <Upload className="size-5 text-amber-700" />
-                    <p className="text-xs font-medium text-amber-900">Drag &amp; drop your CSV here, or click to browse</p>
+                    <Upload className="size-5 text-warning" />
+                    <p className="text-xs font-medium text-warning">Drag &amp; drop your CSV here, or click to browse</p>
                     <p className="text-[11px] text-muted-foreground">
                       Flexible columns — part numbers, descriptions, brands &amp; manufacturers are recognized automatically · max 20 MB
                     </p>
@@ -344,8 +344,8 @@ export default function IntelligencePage() {
         )}
 
         {error && (
-          <Card className="rounded-md border-rose-200 bg-rose-50/60 shadow-none">
-            <CardContent className="flex items-center gap-2 px-5 py-3 text-xs text-rose-700">
+          <Card className="rounded-md border-destructive/35 bg-destructive/10 shadow-none">
+            <CardContent className="flex items-center gap-2 px-5 py-3 text-xs text-destructive">
               <AlertTriangle className="size-4 shrink-0" /> {error}
             </CardContent>
           </Card>
@@ -432,7 +432,7 @@ function WorkflowStrip({ step }: { step: number }) {
           {i > 0 && <ChevronRight className="size-3 shrink-0 text-border" />}
           <span
             className={`flex items-center gap-1.5 rounded px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider ${
-              i === step ? 'bg-primary/10 text-primary' : i < step ? 'text-emerald-600' : 'text-muted-foreground/60'
+              i === step ? 'bg-primary/10 text-primary' : i < step ? 'text-success' : 'text-muted-foreground/60'
             }`}
           >
             {i < step ? <Check className="size-3" /> : <span className="font-mono">{i + 1}</span>}
@@ -499,7 +499,7 @@ function ReportRow({ ok, warn, children }: { ok?: boolean; warn?: boolean; child
   const Icon = ok ? Check : warn ? AlertTriangle : X
   return (
     <li className="flex items-start gap-2">
-      <Icon className={`mt-0.5 size-3.5 shrink-0 ${ok ? 'text-emerald-600' : warn ? 'text-amber-500' : 'text-rose-600'}`} />
+      <Icon className={`mt-0.5 size-3.5 shrink-0 ${ok ? 'text-success' : warn ? 'text-warning' : 'text-destructive'}`} />
       <span className="text-xs">{children}</span>
     </li>
   )
@@ -643,7 +643,7 @@ function IngestCard({
       <CardContent className="space-y-4 px-5 py-5">
         <label className="block">
           <span className="mb-1.5 block text-xs font-medium">SKU / part number</span>
-          <Input value={sku} onChange={e => setSku(e.target.value)} placeholder="Mfg_Part_Num from dataset…" list="sku-suggestions" />
+          <Input id="enrich-sku" name="sku" value={sku} onChange={e => setSku(e.target.value)} placeholder="Mfg_Part_Num from dataset…" list="sku-suggestions" />
           <datalist id="sku-suggestions">
             {suggestions.slice(0, 50).map(s => (
               <option key={s.sku} value={s.sku}>{s.desc}</option>
@@ -707,7 +707,7 @@ function Pipeline({ processing, stages }: { processing: boolean; stages: StageRe
             <p className="text-xs text-muted-foreground">Deterministic extraction with traceable evidence</p>
           </div>
           {!processing && stages && (
-            <span className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-emerald-600">
+            <span className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-success">
               <Check className="size-3.5" /> Complete
             </span>
           )}
@@ -729,14 +729,14 @@ function Pipeline({ processing, stages }: { processing: boolean; stages: StageRe
             <div
               key={name}
               className={`flex items-start gap-2 rounded border px-3 py-2 text-xs ${
-                failed ? 'border-rose-200 bg-rose-50' : warning ? 'border-amber-200 bg-amber-50/70' : 'border-border/70 bg-background'
+                failed ? 'border-destructive/35 bg-destructive/10' : warning ? 'border-warning/35 bg-warning/10' : 'border-border/70 bg-background'
               }`}
             >
               <span
                 className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold ${
-                  done ? 'bg-emerald-100 text-emerald-700'
-                  : warning ? 'bg-amber-100 text-amber-700'
-                  : failed ? 'bg-rose-100 text-rose-700'
+                  done ? 'bg-success/10 text-success'
+                  : warning ? 'bg-warning/10 text-warning'
+                  : failed ? 'bg-destructive/10 text-destructive'
                   : skipped ? 'bg-muted text-muted-foreground'
                   : 'bg-muted text-muted-foreground'
                 }`}
@@ -772,10 +772,10 @@ function EmptyResult() {
 }
 
 const STATUS_STYLES: Record<string, string> = {
-  Verified: 'text-emerald-600',
-  Inferred: 'text-blue-600',
-  'Needs Review': 'text-amber-600',
-  Conflicting: 'text-rose-600',
+  Verified: 'text-success',
+  Inferred: 'text-primary',
+  'Needs Review': 'text-warning',
+  Conflicting: 'text-destructive',
   Unknown: 'text-muted-foreground',
 }
 
@@ -850,7 +850,7 @@ function ResultCard({
                     <span className="font-mono">{f.value}%</span>
                   </div>
                   <div className="mt-1 h-1 overflow-hidden rounded-full bg-border">
-                    <div className={`h-full rounded-full ${f.value >= 60 ? 'bg-emerald-500' : f.value > 0 ? 'bg-amber-500' : 'bg-rose-400'}`} style={{ width: `${f.value}%` }} />
+                    <div className={`h-full rounded-full ${f.value >= 60 ? 'bg-success' : f.value > 0 ? 'bg-warning' : 'bg-destructive'}`} style={{ width: `${f.value}%` }} />
                   </div>
                   <p className="mt-1 text-[10px] leading-snug text-muted-foreground">{f.note}</p>
                 </li>
@@ -891,7 +891,7 @@ function ResultCard({
                   <td className="px-5 py-3 font-medium">
                     {a.attribute}
                     {a.decision && (
-                      <span className="ml-2 rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[9px] font-medium capitalize text-blue-700">
+                      <span className="ml-2 rounded border border-primary/35 bg-primary/10 px-1.5 py-0.5 text-[9px] font-medium capitalize text-primary">
                         {a.decision.action}
                       </span>
                     )}
@@ -922,9 +922,9 @@ function ResultCard({
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 text-[11px] text-muted-foreground">
           <span className="inline-flex items-center gap-1"><Info className="size-3.5 text-primary" /></span>
-          <span><span className="font-medium text-emerald-600">Verified</span> = document-backed</span>
-          <span><span className="font-medium text-blue-600">Inferred</span> = derived from the input record</span>
-          <span><span className="font-medium text-rose-600">Conflicting</span> = sources disagree</span>
+          <span><span className="font-medium text-success">Verified</span> = document-backed</span>
+          <span><span className="font-medium text-primary">Inferred</span> = derived from the input record</span>
+          <span><span className="font-medium text-destructive">Conflicting</span> = sources disagree</span>
           <span><span className="font-medium">Unknown</span> = no evidence found</span>
           {unknownCount > 0 && <span>· {unknownCount} probed spec(s) returned nothing and stay empty — never invented.</span>}
         </div>
@@ -944,6 +944,8 @@ function ExportGate() {
   const [report, setReport] = useState<{ pass: boolean; checks: ExportCheck[]; stats: { inputRows: number; outputRows: number; contractColumns: number; filledCells: number; emptyCells: number } } | null>(null)
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [batchRunId, setBatchRunId] = useState<string | null>(null)
+  const [batchProgress, setBatchProgress] = useState<{ processed: number; total: number; status: string } | null>(null)
 
   const runValidation = async () => {
     setChecking(true)
@@ -960,6 +962,40 @@ function ExportGate() {
       setChecking(false)
     }
   }
+
+  // Partial catalog? Enrich the WHOLE dataset right here, then re-validate.
+  const partial = report && !report.pass && report.stats.outputRows < report.stats.inputRows
+  const runFullBatch = async () => {
+    setError(null)
+    try {
+      const { runId, total } = await api.startBatch({})
+      setBatchRunId(runId)
+      setBatchProgress({ processed: 0, total, status: 'running' })
+      const poll = setInterval(async () => {
+        try {
+          const s = await api.batchStatus(runId)
+          setBatchProgress({ processed: s.processed, total: s.total, status: s.status })
+          if (s.status !== 'running') {
+            clearInterval(poll)
+            setBatchRunId(null)
+            if (s.status === 'completed') {
+              toast.success(`Catalog complete — ${s.succeeded.toLocaleString()} row(s) enriched`)
+              void runValidation()
+            } else {
+              toast.error('Batch finished with failures — validate again for details')
+            }
+          }
+        } catch {
+          clearInterval(poll)
+          setBatchRunId(null)
+        }
+      }, 1500)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not start batch')
+    }
+  }
+
+  const pct = batchProgress && batchProgress.total > 0 ? Math.round((batchProgress.processed / batchProgress.total) * 100) : 0
 
   return (
     <Card className="rounded-md border-border/80 shadow-none">
@@ -984,16 +1020,39 @@ function ExportGate() {
           )}
         </div>
       </CardHeader>
-      {(error || report) && (
+      {(error || report || batchProgress) && (
         <CardContent className="space-y-2 px-5 py-4">
           {error && (
-            <p className="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</p>
+            <p className="rounded border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs text-destructive">{error}</p>
+          )}
+          {partial && !batchRunId && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-warning/40 bg-warning/10 px-4 py-3">
+              <p className="text-xs text-warning">
+                Only {report!.stats.outputRows} of {report!.stats.inputRows.toLocaleString()} dataset rows are enriched so far. Complete the catalog to unlock export.
+              </p>
+              <Button size="sm" onClick={runFullBatch}>
+                <Sparkles className="size-3.5" /> Run full batch ({report!.stats.inputRows.toLocaleString()} rows)
+              </Button>
+            </div>
+          )}
+          {batchProgress && (
+            <div className="space-y-1.5 rounded border border-primary/35 bg-primary/10 px-4 py-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="flex items-center gap-1.5 font-medium text-primary">
+                  <Loader2 className="size-3.5 animate-spin" /> Run {batchRunId?.slice(0, 8)} · {batchProgress.status}
+                </span>
+                <span className="font-mono text-muted-foreground">{batchProgress.processed}/{batchProgress.total}</span>
+              </div>
+              <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${pct}%` }} />
+              </div>
+            </div>
           )}
           {report && (
             <>
               {report.checks.map(c => (
-                <div key={c.id} className={`flex items-start gap-2 rounded border px-3 py-2 text-xs ${c.ok ? 'border-emerald-200 bg-emerald-50/60' : 'border-rose-200 bg-rose-50'}`}>
-                  {c.ok ? <Check className="mt-0.5 size-3.5 shrink-0 text-emerald-600" /> : <X className="mt-0.5 size-3.5 shrink-0 text-rose-600" />}
+                <div key={c.id} className={`flex items-start gap-2 rounded border px-3 py-2 text-xs ${c.ok ? 'border-success/35 bg-success/10' : 'border-destructive/35 bg-destructive/10'}`}>
+                  {c.ok ? <Check className="mt-0.5 size-3.5 shrink-0 text-success" /> : <X className="mt-0.5 size-3.5 shrink-0 text-destructive" />}
                   <span>
                     <span className="font-medium">{c.label}</span>
                     <span className="block text-[11px] text-muted-foreground">{c.detail}</span>
@@ -1034,6 +1093,8 @@ function BatchCard({
         </div>
         <div className="flex items-center gap-2">
           <Input
+            id="batch-size"
+            name="batchSize"
             type="number"
             min={1}
             value={limit}
@@ -1148,7 +1209,7 @@ function EvidenceInspector({
           </div>
 
           {attribute.decision && (
-            <div className="rounded-md border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs text-blue-800">
+            <div className="rounded-md border border-primary/35 bg-primary/10 px-4 py-3 text-xs text-primary">
               <span className="font-semibold capitalize">Human reviewed · {attribute.decision.action}</span>
               {attribute.decision.value && <> — now “{attribute.decision.value}”</>}
               {attribute.decision.action === 'unknown' && attribute.decision.value && <> (previous value “{attribute.decision.value}” preserved)</>}
@@ -1157,8 +1218,8 @@ function EvidenceInspector({
           )}
 
           {attribute.evidenceSnippet ? (
-            <div className={`rounded-md border p-4 ${attribute.status === 'Verified' ? 'border-emerald-200 bg-emerald-50/70' : 'border-amber-200 bg-amber-50/70'}`}>
-              <div className={`flex items-center gap-2 text-xs font-semibold ${attribute.status === 'Verified' ? 'text-emerald-700' : 'text-amber-700'}`}>
+            <div className={`rounded-md border p-4 ${attribute.status === 'Verified' ? 'border-success/35 bg-success/10' : 'border-warning/35 bg-warning/10'}`}>
+              <div className={`flex items-center gap-2 text-xs font-semibold ${attribute.status === 'Verified' ? 'text-success' : 'text-warning'}`}>
                 <ShieldCheck className="size-4" /> {statusLabel(attribute)}
                 {attribute.origin === 'input' && ' · derived from input record'}
               </div>
@@ -1171,13 +1232,13 @@ function EvidenceInspector({
           )}
 
           {conflicting.length >= 2 && (
-            <div className="rounded-md border border-rose-200 bg-rose-50/70 p-4">
-              <div className="flex items-center gap-2 text-xs font-semibold text-rose-700">
+            <div className="rounded-md border border-destructive/35 bg-destructive/10 p-4">
+              <div className="flex items-center gap-2 text-xs font-semibold text-destructive">
                 <AlertTriangle className="size-4" /> Conflicting sources preserved
               </div>
               <ul className="mt-3 space-y-2 text-xs text-foreground/90">
                 {conflicting.map((e, i) => (
-                  <li key={i} className="rounded border border-rose-200/70 bg-background px-3 py-2">
+                  <li key={i} className="rounded border border-destructive/30 bg-background px-3 py-2">
                     <span className="font-mono font-semibold">{e.extractedValue}{e.extractedUnit ? ` ${e.extractedUnit}` : ''}</span>
                     {' '}— {e.sourceName}
                     {e.page != null && ` · page ${e.page}`}
@@ -1202,7 +1263,7 @@ function EvidenceInspector({
             <ul className="mt-2 space-y-1.5">
               {checks.map((c, i) => (
                 <li key={i} className="flex items-start gap-2 text-[11px]">
-                  {c.ok ? <Check className="mt-0.5 size-3 shrink-0 text-emerald-600" /> : <X className="mt-0.5 size-3 shrink-0 text-muted-foreground" />}
+                  {c.ok ? <Check className="mt-0.5 size-3 shrink-0 text-success" /> : <X className="mt-0.5 size-3 shrink-0 text-muted-foreground" />}
                   <span className={c.ok ? '' : 'text-muted-foreground'}>{c.text}</span>
                 </li>
               ))}
@@ -1215,6 +1276,8 @@ function EvidenceInspector({
               {editing ? (
                 <div className="space-y-2">
                   <Input
+                    id="decision-edit-value"
+                    name="correctedValue"
                     value={editValue}
                     onChange={e => setEditValue(e.target.value)}
                     placeholder={`Corrected value for ${attribute.attribute}…`}
@@ -1238,7 +1301,7 @@ function EvidenceInspector({
                   <Button size="sm" variant="outline" onClick={() => decide('unknown')} disabled={busy !== null}>
                     {busy === 'unknown' ? <Loader2 className="mr-1 size-3.5 animate-spin" /> : <CircleSlash className="mr-1 size-3.5" />} Mark Unknown
                   </Button>
-                  <Button size="sm" variant="outline" className="border-rose-200 text-rose-700 hover:bg-rose-50" onClick={() => decide('flag')} disabled={busy !== null || attribute.decision?.action === 'flagged'}>
+                  <Button size="sm" variant="outline" className="border-destructive/35 text-destructive hover:bg-destructive/10" onClick={() => decide('flag')} disabled={busy !== null || attribute.decision?.action === 'flagged'}>
                     {busy === 'flag' ? <Loader2 className="mr-1 size-3.5 animate-spin" /> : <Flag className="mr-1 size-3.5" />} Flag Conflict
                   </Button>
                 </div>

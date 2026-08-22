@@ -11,13 +11,13 @@ import type { ValidationIssue } from '@/types/rag'
 import { api } from '@/lib/client/api'
 
 const TONES: Record<string, string> = {
-  'Attribute conflict': 'border-rose-200 bg-rose-50 text-rose-700',
-  'Reviewer flag': 'border-blue-200 bg-blue-50 text-blue-700',
-  'Missing attribute': 'border-amber-200 bg-amber-50 text-amber-700',
-  'Low confidence': 'border-amber-200 bg-amber-50 text-amber-700',
-  'Unverified value': 'border-amber-200 bg-amber-50 text-amber-700',
-  'Normalization issue': 'border-blue-200 bg-blue-50 text-blue-700',
-  'Potential product mismatch': 'border-blue-200 bg-blue-50 text-blue-700',
+  'Attribute conflict': 'border-destructive/35 bg-destructive/10 text-destructive',
+  'Reviewer flag': 'border-primary/35 bg-primary/10 text-primary',
+  'Missing attribute': 'border-warning/35 bg-warning/10 text-warning',
+  'Low confidence': 'border-warning/35 bg-warning/10 text-warning',
+  'Unverified value': 'border-warning/35 bg-warning/10 text-warning',
+  'Normalization issue': 'border-primary/35 bg-primary/10 text-primary',
+  'Potential product mismatch': 'border-primary/35 bg-primary/10 text-primary',
 }
 
 type Filter = 'all' | 'conflicts' | 'lowconf' | 'unverified' | 'flags' | 'coverage' | 'resolved'
@@ -97,7 +97,7 @@ export default function ValidationPage() {
               <h1 className="text-2xl font-semibold tracking-tight">Validation Queue</h1>
               <p className="mt-1 text-sm text-muted-foreground">Review conflicts, unverified values, and low-confidence intelligence before publishing.</p>
             </div>
-            <span className="inline-flex w-fit items-center gap-2 rounded border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-700">
+            <span className="inline-flex w-fit items-center gap-2 rounded border border-warning/35 bg-warning/10 px-3 py-1.5 text-xs font-medium text-warning">
               <AlertTriangle className="size-3.5" /> {open.length} open issues
             </span>
           </div>
@@ -115,10 +115,10 @@ export default function ValidationPage() {
               key={f.id}
               onClick={() => setFilter(f.id)}
               className={`shrink-0 rounded border px-3 py-1.5 text-xs font-medium transition-colors ${
-                filter === f.id ? 'border-primary bg-primary text-white' : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                filter === f.id ? 'border-border-active bg-primary text-primary-foreground' : 'border-border bg-background text-muted-foreground hover:text-foreground'
               }`}
             >
-              {f.label} <span className={`font-mono ${filter === f.id ? 'text-white/80' : 'opacity-60'}`}>{countFor(f.id)}</span>
+              {f.label} <span className={`font-mono ${filter === f.id ? 'text-primary-foreground/75' : 'opacity-60'}`}>{countFor(f.id)}</span>
             </button>
           ))}
         </div>
@@ -140,7 +140,7 @@ export default function ValidationPage() {
                       <span className="text-xs text-muted-foreground">{issue.product}</span>
                       <span className="font-mono text-[10px] text-muted-foreground">{issue.sku}</span>
                       {issue.status !== 'open' && (
-                        <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-medium capitalize text-emerald-700">{issue.status}</span>
+                        <span className="rounded border border-success/35 bg-success/10 px-2 py-0.5 text-[10px] font-medium capitalize text-success">{issue.status}</span>
                       )}
                     </div>
                     <CardTitle className="mt-3 text-base">{issue.attribute}</CardTitle>
@@ -163,7 +163,7 @@ export default function ValidationPage() {
 
                   {editingId === issue.id ? (
                     <div className="flex items-center gap-2">
-                      <Input value={editValue} onChange={e => setEditValue(e.target.value)} placeholder="Corrected value…" className="h-8 text-xs" autoFocus />
+                      <Input id="issue-corrected-value" name="correctedValue" value={editValue} onChange={e => setEditValue(e.target.value)} placeholder="Corrected value…" className="h-8 text-xs" autoFocus />
                       <Button size="sm" onClick={() => act(issue, 'edit', editValue)} disabled={!editValue.trim() || busyId === issue.id}>
                         <Check className="size-3.5" /> Save
                       </Button>
@@ -209,7 +209,7 @@ export default function ValidationPage() {
                     </>
                   ) : (
                     <>
-                      <Check className="size-8 text-emerald-600" />
+                      <Check className="size-8 text-success" />
                       <p className="mt-3 text-sm font-semibold">{issues.length === 0 ? 'No validation issues' : 'Queue cleared for this filter'}</p>
                       <p className="mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
                         {issues.length === 0
