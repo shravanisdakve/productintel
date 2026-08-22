@@ -12,8 +12,10 @@ surfaced rather than silently resolved.
 > other documents, or model priors.
 
 Built for the UniHack 2026 challenge: it ingests the official 1,000-row sample
-dataset, enriches each product through a real retrieval/extraction pipeline,
-and exports a CSV matching the official 252-column delivery format **exactly**.
+dataset (or **any** CSV with a recognizable part-number/SKU column — headers
+are mapped semantically at import), enriches each product through a real
+retrieval/extraction pipeline, and exports a CSV matching the official
+252-column delivery format **exactly**.
 
 ## Core principles
 
@@ -26,29 +28,38 @@ and exports a CSV matching the official 252-column delivery format **exactly**.
 - **The output contract is sacred.** The 252 headers in
   `data/unihack-expected-output.csv` are read at runtime; nothing is renamed,
   dropped, or invented.
+- **Row preservation is canonical.** The input dataset is the source of truth:
+  every input row — duplicates, original order, verbatim identifiers with
+  leading zeros intact — appears in the export, even when only part of the
+  catalog has been enriched. Unenriched rows carry their original identifiers
+  and honest blanks, never placeholder values.
 
 ## Architecture
 
 ```
-Input CSV (6 cols) ──► Dataset loader
-                          │
-PDF upload ──► Ingestion (page-aware text extraction → chunks)
-                          │
-                          ▼
-              BM25 retrieval (scoped per product/document)
-                          │
-                          ▼
-        Structured extraction (labeled-line parser + spec miners)
-                          │
-                          ▼
-       Normalization → conflict detection → confidence scoring
-                          │
-                          ▼
-                 Product IQ (completeness · confidence ·
-                        coverage · validation)
-                          │
-                          ▼
-        UniHack 252-column mapper ──► CSV export + validator
+Input CSV (any layout) ──► Dataset loader
+        │                     │ semantic header mapping → canonical rows
+        │                     │ every CSV data row kept (duplicates, order)
+PDF upload ──► Ingestion     │
+             (page-aware     │
+              extraction)    ▼
+                           BM25 retrieval (scoped per product/document)
+                           │
+                           ▼
+         Structured extraction (labeled-line parser + spec miners)
+                           │
+                           ▼
+        Normalization → conflict detection → confidence scoring
+                           │
+                           ▼
+                  Product IQ (completeness · confidence ·
+                        coverage · validation) + human decisions
+                           │
+                           ▼
+   Canonical export: one row per input row ──► 252-column CSV
+                           │
+                           ▼
+        Export validation gate (pass / warning / error)
 ```
 
 Key modules:
@@ -57,14 +68,18 @@ Key modules:
 |---|---|
 | `src/lib/ingest/pdf.ts` | PDF → per-page text (`unpdf`) → page-aware chunks |
 | `src/lib/retrieval/bm25.ts` | Deterministic local BM25 over chunks |
+| `src/lib/schema-map.ts` | Semantic header mapping for arbitrary input CSVs |
 | `src/lib/enrich/patterns.ts` | Generic `Label: value unit` parser + spec pattern miners |
 | `src/lib/enrich/normalize.ts` | Unit canonicalization, fraction parsing, conflict comparison |
 | `src/lib/enrich/pipeline.ts` | Orchestrates identify→classify→retrieve→extract→normalize→validate→score |
-| `src/lib/enrich/iq.ts` | Product IQ from real enrichment state |
-| `src/lib/enrich/validation.ts` | Human-in-the-loop issue generation |
-| `src/lib/enrich/runs.ts` | Checkpointed batch runs (concurrency-bounded, resumable) |
+| `src/lib/enrich/iq.ts` | Explainable Product IQ from real enrichment state |
+| `src/lib/enrich/validation.ts` | Human-in-the-loop issue generation (respects recorded decisions) |
+| `src/lib/enrich/decisions.ts` | Per-attribute review decisions (accept / edit / unknown) |
+| `src/lib/enrich/runs.ts` | Checkpointed batch runs; cross-run merge keyed `SKU#rowIndex` |
 | `src/lib/unihack/schema.ts` | Loads/validates the 252-column contract at runtime |
-| `src/lib/unihack/map-row.ts` | EnrichedProduct → exact contract row |
+| `src/lib/unihack/map-row.ts` | EnrichedProduct → exact contract row (+ pending-row builder) |
+| `src/lib/unihack/export.ts` | Canonical assembly: one output row per dataset row |
+| `src/lib/unihack/validate-export.ts` | Pre-download gate: pass / warning / error report |
 
 Runtime state lives in `.data/` (gitignored): parsed dataset, uploaded PDFs +
 chunks, enrichment runs, exports.
@@ -78,7 +93,9 @@ npm run dev                  # http://localhost:3000
 ```
 
 Requirements: Node 18.18+ (Node 20 recommended). No database, no external API
-keys — storage is file-based under `.data/`.
+keys — storage is file-based under `.data/`. Accounts are optional (file-backed
+sessions) — the dashboard greets signed-in operators by name and works without
+an account too.
 
 ### Production
 
@@ -100,17 +117,52 @@ node scripts/verify-contract.mjs   # strict row-for-row contract assertions
 
 All three scripts accept `APP_URL` to target a non-default host.
 
-## Processing the sample CSV
+## Datasets and enrichment
 
 1. Open **Product Intelligence** (`/app/intelligence`)
-2. Click **Load sample dataset** (parses `data/unihack-sample-input.csv`)
+2. Click **Load sample dataset**, or import your own CSV — headers are mapped
+   semantically (MPN / SKU / description / brand…); unmapped columns are kept
+   verbatim as passthrough so no input data is lost
 3. Set a batch size (e.g. 10 for a demo, 1000 for the full set) and click
    **Run batch** — progress is checkpointed after every product
-4. Click **Export CSV** when the run completes
+4. Click **Validate output** on the export gate, then **Download CSV**
 
 The pipeline is **row-for-row**: if the input contains duplicate part numbers
 (the sample dataset does — `AVM6EV` appears twice), each input row still
-produces its own output row, in original input order.
+produces its own output row, in original input order. Identifiers are never
+normalized, trimmed, or regenerated — `00123` exports as `00123`.
+
+**Partial enrichment never loses rows.** The export is assembled canonically
+from the dataset: one output row per input row, always. Rows not yet enriched
+carry their original identifiers and empty spec fields — they are *pending*,
+not missing. Enrichment fills records in place across runs (newest result per
+`SKU#rowIndex` wins), so targeted re-runs and batches accumulate instead of
+replacing the catalog.
+
+### Export validation gate
+
+Download is gated by an explicit report that distinguishes three states:
+
+| State | Meaning | Download |
+|---|---|---|
+| **Pass** | Contract satisfied; all rows enriched | Unlocked |
+| **Warning** | Row preservation intact but enrichment incomplete (e.g. 10 of 1,000) | Unlocked |
+| **Error** | Genuine contract violation | Blocked |
+
+The gate verifies, against the live input dataset:
+
+- **Row-for-row alignment** — input row count = output row count, same order
+- **Identifiers preserved verbatim** — every part number matches its input row
+  positionally, exact string including leading zeros
+- **Duplicates preserved** — identifier multiset equality (same SKU appearing
+  N times in the input appears N times in the output)
+- **No invented values** — blanks stay blanks; placeholder text fails the check
+- **Contract headers** — exactly the 252 expected columns
+- **Enrichment complete** *(warning-level)* — how many rows are still pending
+
+Only structural violations block export; partial coverage shows a clear
+warning plus a **Run full batch** action that enriches just the pending rows,
+without resetting or replacing already-enriched records.
 
 **Batch runs are resumable.** Each completed product is checkpointed to
 `.data/runs/<runId>.json`. If the server stops mid-run, restart it and resume:
@@ -144,17 +196,36 @@ Documents associated with a SKU scope that product's retrieval; attributes
 extracted from documents become `Verified`, values derived only from the input
 record stay `Needs Review`.
 
+## Human-in-the-loop review
+
+Every attribute is reviewable, and decisions are first-class data:
+
+- **Evidence Inspector** (Intelligence page) — per-attribute actions:
+  **Accept** (mark verified), **Edit** (record a corrected value with the
+  original preserved as provenance), **Unknown**, or **Flag for
+  investigation** — each with the supporting evidence snippet attached.
+- **Validation queue** (`/app/validation`) — conflicts, low-confidence values,
+  unverified attributes, and coverage gaps are queued with counts and filters;
+  resolving an issue records a real decision on the underlying attribute, so
+  it stops regenerating. Reopening restores the original state.
+
+Decisions feed back into Product IQ (validation factor) and into the export —
+an accepted or edited value exports exactly as decided.
+
 ## Example workflow
 
 ```
-1. Load dataset            → 1,000 products available
+1. Load dataset            → 1,000 products available (or import any CSV)
 2. Upload SKF_6205_datasheet.pdf associated to "6205-2RS1"
 3. Enrich "6205-2RS1"      → Bore 25 mm (Verified, page 42, 98%)
                              Weight — Unknown (no evidence found)
 4. Run batch of 100        → checkpointed progress, per-product errors captured
-5. Validation queue        → conflicts show Source A vs Source B vs recommendation
-6. Export CSV              → exactly 252 columns, dynamic ATTRIBUTE triplets
-7. Validate                → ✓ header-perfect against the contract
+5. Validation queue        → conflict shows Source A vs Source B → accept one,
+                             edit to the true value, or mark Unknown
+6. Export CSV              → all 1,000 rows present; 990 pending rows keep
+                             their identifiers with honest blanks
+7. Validate                → ⚠ warning "100 of 1,000 enriched" + Run full batch
+                             → after completion: ✓ pass, download unlocked
 ```
 
 ## Environment variables
@@ -188,8 +259,8 @@ boundary for a keyed blob store.
 - Retrieval and extraction are deterministic (BM25 + pattern miners) — they do
   not paraphrase or infer; unusual spec phrasings may stay `Unknown`.
 - Single-node persistence only (see Deployment).
-- Demo statistics on the dashboard are static placeholders, clearly labeled,
-  shown only until a real run exists.
+- Accounts are single-node file-backed sessions; there is no SSO or password
+  reset flow.
 - Duplicate uploads of the same PDF create separate document records;
   enrichment remains deterministic because identical evidence yields identical
   values.
@@ -201,10 +272,14 @@ UI · `unpdf` for PDF text extraction · zero external services.
 
 ## UI
 
-The interface is an intentionally designed industrial data-quality console:
-dashboard with catalog health, evidence-first Product Intelligence workflow,
-knowledge base, validation queue, catalog, and comparison. Demo statistics are
-shown (clearly labeled) until real data has been processed.
+The interface is a permanent industrial-dark console (navy surfaces, semantic
+accent language: blue = action/intelligence, teal = verified, amber = needs
+review, red = conflict): dashboard with real catalog-health metrics and an
+explainable Product IQ snapshot, evidence-first Product Intelligence workflow
+with an 11-stage pipeline visual, knowledge base, validation queue, catalog
+with filters/sort/pagination, and comparison. Fully responsive — mobile gets a
+bottom navigation bar and full-screen inspectors. Brand identity (logo system,
+favicon, guidelines) lives at `/brand`.
 
 ## Author
 
