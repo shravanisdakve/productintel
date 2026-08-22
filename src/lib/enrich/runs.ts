@@ -4,6 +4,7 @@ import type { EnrichedProduct, EnrichmentRun } from '@/types/rag'
 import { paths, readJson, writeJson } from '@/lib/store'
 import { getDataset } from '@/lib/dataset'
 import { enrichProduct } from '@/lib/enrich/pipeline'
+import { applyAttributeDecisions } from '@/lib/enrich/decisions'
 
 /**
  * Batch enrichment run manager.
@@ -163,14 +164,36 @@ export async function listRuns(): Promise<EnrichmentRun[]> {
   }
 }
 
+/**
+ * The current enrichment catalog: newest result PER dataset row across ALL
+ * completed runs, emitted in original dataset row order.
+ *
+ * Why not "latest run only": targeted re-enrichment runs (e.g. after a
+ * datasheet upload) contain a handful of SKUs — using just the latest run
+ * would REPLACE the exported catalog with those few rows. Merging per
+ * entry key keeps the full row-for-row dataset alignment while picking up
+ * re-enriched products.
+ */
 export async function latestCompletedRunProducts(): Promise<EnrichedProduct[]> {
-  const runs = await listRuns()
-  const run = runs.find(r => r.status === 'completed')
-  if (!run) return []
-  // Emit results in ORIGINAL DATASET ROW ORDER (entries are ordered), not
-  // worker-completion order — output rows must align with input rows.
-  const ordered = (run.entries ?? []).map(e => run.results[e.key]).filter(
-    (p): p is EnrichedProduct => p !== undefined,
-  )
-  return ordered.length > 0 ? ordered : Object.values(run.results)
+  const runs = (await listRuns()).filter(r => r.status === 'completed')
+  if (runs.length === 0) return []
+
+  const best = new Map<string, EnrichedProduct>()
+  for (const run of runs) {
+    // listRuns() is newest-first; first writer wins = freshest result.
+    for (const e of run.entries ?? []) {
+      const p = run.results[e.key]
+      if (p && !best.has(e.key)) best.set(e.key, p)
+    }
+  }
+
+  const withIndex = (p: EnrichedProduct, key: string): { idx: number; p: EnrichedProduct } => ({
+    idx: Number(/#(\d+)$/.exec(key)?.[1] ?? Number.MAX_SAFE_INTEGER),
+    p,
+  })
+  const merged = [...best.entries()]
+    .map(([key, p]) => withIndex(p, key))
+    .sort((a, b) => a.idx - b.idx)
+    .map(x => x.p)
+  return applyAttributeDecisions(merged)
 }

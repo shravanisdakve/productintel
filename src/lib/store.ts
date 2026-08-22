@@ -16,6 +16,7 @@ export const paths = {
   runsDir: path.join(DATA_ROOT, 'runs'),
   exportsDir: path.join(DATA_ROOT, 'exports'),
   issues: path.join(DATA_ROOT, 'issues.json'),
+  decisions: path.join(DATA_ROOT, 'decisions.json'),
   users: path.join(DATA_ROOT, 'users.json'),
   sessions: path.join(DATA_ROOT, 'sessions.json'),
 }

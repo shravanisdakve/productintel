@@ -7,8 +7,20 @@ import type { EnrichedProduct, ValidationIssue } from '@/types/rag'
 
 export function generateValidationIssues(products: EnrichedProduct[]): ValidationIssue[] {
   const issues: ValidationIssue[] = []
+  // Duplicate input rows share a SKU, so they produce identical stable issue
+  // IDs — dedupe so the queue shows one entry per logical issue.
+  const seen = new Set<string>()
+  const push = (issue: ValidationIssue) => {
+    if (!seen.has(issue.id)) {
+      seen.add(issue.id)
+      issues.push(issue)
+    }
+  }
 
   for (const product of products) {
+    // Stable key: survives re-enrichment runs (product UUIDs do not), so
+    // recorded human decisions keep applying to the same logical issue.
+    const skuKey = slug(product.Mfg_Part_Num) || 'blank-sku'
     for (const attr of product.attributes) {
       if (attr.status === 'Conflicting' && attr.competingEvidence && attr.competingEvidence.length >= 2) {
         const [a, b] = attr.competingEvidence
@@ -18,8 +30,8 @@ export function generateValidationIssues(products: EnrichedProduct[]): Validatio
         if (aDoc && !bDoc) recommendation = formatEvidenceValue(a)
         else if (bDoc && !aDoc) recommendation = formatEvidenceValue(b)
         else recommendation = `${formatEvidenceValue(a)} or ${formatEvidenceValue(b)} — needs human decision`
-        issues.push({
-          id: `iss-${product.id}-${slug(attr.attribute)}-conflict`,
+        push({
+          id: `iss-${skuKey}-${slug(attr.attribute)}-conflict`,
           type: 'Attribute conflict',
           sku: product.Mfg_Part_Num,
           product: product.Part_Desc || product.Mfg_Part_Num,
@@ -36,9 +48,24 @@ export function generateValidationIssues(products: EnrichedProduct[]): Validatio
           status: 'open',
           evidence: attr.competingEvidence,
         })
+      } else if (attr.decision?.action === 'flagged') {
+        push({
+          id: `iss-${skuKey}-${slug(attr.attribute)}-flag`,
+          type: 'Reviewer flag',
+          sku: product.Mfg_Part_Num,
+          product: product.Part_Desc || product.Mfg_Part_Num,
+          attribute: attr.attribute,
+          sourceAValue: `${attr.value ?? ''}${attr.unit ? ` ${attr.unit}` : ''}`,
+          sourceBValue: '—',
+          recommendation: 'Resolve the flag: verify against a source document, edit, or mark Unknown.',
+          reasoning: 'A reviewer flagged this attribute while inspecting its evidence trail.',
+          confidence: attr.confidence,
+          severity: 'medium',
+          status: 'open',
+        })
       } else if (attr.value !== null && attr.origin === 'input') {
-        issues.push({
-          id: `iss-${product.id}-${slug(attr.attribute)}-unverified`,
+        push({
+          id: `iss-${skuKey}-${slug(attr.attribute)}-unverified`,
           type: 'Unverified value',
           sku: product.Mfg_Part_Num,
           product: product.Part_Desc || product.Mfg_Part_Num,
@@ -53,8 +80,8 @@ export function generateValidationIssues(products: EnrichedProduct[]): Validatio
           status: 'open',
         })
       } else if (attr.value !== null && attr.confidence < 0.6) {
-        issues.push({
-          id: `iss-${product.id}-${slug(attr.attribute)}-lowconf`,
+        push({
+          id: `iss-${skuKey}-${slug(attr.attribute)}-lowconf`,
           type: 'Low confidence',
           sku: product.Mfg_Part_Num,
           product: product.Part_Desc || product.Mfg_Part_Num,
@@ -72,8 +99,8 @@ export function generateValidationIssues(products: EnrichedProduct[]): Validatio
 
     // Potential product mismatch: no document mentions this SKU
     if (product.sourceCoverage === 0 && product.attributes.some(a => a.value !== null)) {
-      issues.push({
-        id: `iss-${product.id}-mismatch`,
+      push({
+        id: `iss-${skuKey}-mismatch`,
         type: 'Potential product mismatch',
         sku: product.Mfg_Part_Num,
         product: product.Part_Desc || product.Mfg_Part_Num,

@@ -5,6 +5,7 @@ import type {
   Evidence,
   InputProductRow,
   ProductAttribute,
+  StageName,
   StageResult,
   ValidationStatus,
 } from '@/types/rag'
@@ -40,31 +41,76 @@ interface EvidenceCandidate extends Candidate {
 
 export async function enrichProduct(row: InputProductRow): Promise<EnrichmentOutput> {
   const stages: StageResult[] = []
+  try {
+    return await enrichProductInner(row, stages)
+  } catch (err) {
+    // The failing stage is whatever hasn't completed yet — mark it honestly.
+    const failedName = STAGE_ORDER[stages.length] ?? 'Preparing commerce-ready record'
+    if (!stages.some(s => s.name === failedName)) {
+      stages.push({
+        name: failedName,
+        status: 'failed',
+        detail: err instanceof Error ? err.message : 'Unexpected pipeline error',
+      })
+    }
+    throw Object.assign(err instanceof Error ? err : new Error('Enrichment failed'), { stages })
+  }
+}
+
+const STAGE_ORDER: StageName[] = [
+  'Identifying product',
+  'Resolving manufacturer & brand',
+  'Classifying product',
+  'Retrieving evidence',
+  'Extracting candidate attributes',
+  'Normalizing values',
+  'Detecting conflicts',
+  'Validating attributes',
+  'Calculating confidence',
+  'Generating Product IQ',
+  'Preparing commerce-ready record',
+]
+
+async function enrichProductInner(row: InputProductRow, stages: StageResult[]): Promise<EnrichmentOutput> {
   const sku = row.Mfg_Part_Num.trim()
   const desc = row.Part_Desc.trim()
 
-  // ── 1. Identify ──────────────────────────────────────────────────────────
+  // ── 1. Identify product ───────────────────────────────────────────────────
   const mfgMatch = /^(.*?)\s*\(([A-Za-z0-9]{2,6})\)\s*$/.exec(row.Part_Manuf.trim())
   const manufacturerName = mfgMatch ? mfgMatch[1].trim() : row.Part_Manuf.trim() || null
-  const brandName =
-    [row.E1_Brand, row.DIB_Brand, row.Unilog_Brand].find(b => b && !BRAND_PLACEHOLDERS.test(b)) ?? null
+  const brandCandidates = [row.E1_Brand, row.DIB_Brand, row.Unilog_Brand]
+  let brandName: string | null = null
+  for (const b of brandCandidates) {
+    if (b && !BRAND_PLACEHOLDERS.test(b)) {
+      brandName = b
+      break
+    }
+  }
   stages.push({
     name: 'Identifying product',
-    status: 'done',
-    detail: `${sku ? `SKU ${sku}` : 'No part number provided'}${manufacturerName ? ` · ${manufacturerName}` : ''}${brandName ? ` · brand ${brandName}` : ' · no brand record'}`,
+    status: sku ? 'done' : 'warning',
+    detail: `${sku ? `SKU ${sku}` : 'No part number provided — record will export with blank identifiers'}${desc ? ` · description present` : ' · no description available'}`,
   })
 
-  // ── 2. Classify ──────────────────────────────────────────────────────────
+  // ── 2. Resolve manufacturer & brand ───────────────────────────────────────
+  // Manufacturer ≠ Brand: separate concepts, resolved from separate fields.
+  stages.push({
+    name: 'Resolving manufacturer & brand',
+    status: manufacturerName || brandName ? 'done' : 'skipped',
+    detail: `${manufacturerName ? `manufacturer ${manufacturerName}` : 'manufacturer Unknown'} · ${brandName ? `brand ${brandName}` : 'brand Unknown'} — kept as separate identities`,
+  })
+
+  // ── 3. Classify product ───────────────────────────────────────────────────
   const classification = classifyProduct(desc)
   stages.push({
     name: 'Classifying product',
     status: classification.matchedRule ? 'done' : 'skipped',
     detail: classification.matchedRule
       ? `${classification.classpath} (keyword rule "${classification.matchedRule}")`
-      : 'No confident category rule matched — category fields left empty',
+      : 'No confident category rule matched — category fields left empty rather than guessed',
   })
 
-  // ── 3. Retrieve knowledge ────────────────────────────────────────────────
+  // ── 4. Retrieve evidence ──────────────────────────────────────────────────
   const skuDocs = await documentsForSku(sku)
   const { index, documentIds } = await getRetrievalIndex()
   const scopeIds = skuDocs.map(d => d.id)
@@ -82,15 +128,15 @@ export async function enrichProduct(row: InputProductRow): Promise<EnrichmentOut
 
   if (!hasAnyDocs) {
     stages.push({
-      name: 'Retrieving relevant knowledge',
+      name: 'Retrieving evidence',
       status: 'skipped',
       detail: 'Knowledge base is empty — upload documents to enable evidence-backed enrichment',
     })
   } else if (scopeIds.length === 0) {
     stages.push({
-      name: 'Retrieving relevant knowledge',
-      status: 'skipped',
-      detail: `No indexed document is associated with ${sku} — enrichment limited to the input record`,
+      name: 'Retrieving evidence',
+      status: 'warning',
+      detail: `No indexed document is associated with ${sku || 'this record'} — enrichment limited to the input record`,
     })
   } else {
     const probes = probesForProduct(desc)
@@ -111,13 +157,13 @@ export async function enrichProduct(row: InputProductRow): Promise<EnrichmentOut
       }
     }
     stages.push({
-      name: 'Retrieving relevant knowledge',
+      name: 'Retrieving evidence',
       status: 'done',
-      detail: `${hits.length} evidence passages retrieved across ${scopeIds.length} document(s) via ${Math.min(probes.length, probesForProduct(desc).length)} targeted queries`,
+      detail: `${hits.length} evidence passage(s) retrieved across ${scopeIds.length} document(s) via ${probes.length} targeted queries`,
     })
   }
 
-  // ── 4. Extract specifications ────────────────────────────────────────────
+  // ── 5. Extract candidate attributes ──────────────────────────────────────
   const evidenceCandidates: EvidenceCandidate[] = []
 
   // 4a. From retrieved document chunks (origin: document)
@@ -161,12 +207,12 @@ export async function enrichProduct(row: InputProductRow): Promise<EnrichmentOut
     })
   }
   stages.push({
-    name: 'Extracting specifications',
+    name: 'Extracting candidate attributes',
     status: evidenceCandidates.length > 0 ? 'done' : 'skipped',
-    detail: `${evidenceCandidates.length} specification candidates extracted (${hits.length > 0 ? 'documents + input record' : 'input record only'})`,
+    detail: `${evidenceCandidates.length} specification candidate(s) extracted (${hits.length > 0 ? 'documents + input record' : 'input record only'})`,
   })
 
-  // ── 5. Normalize values ──────────────────────────────────────────────────
+  // ── 6. Normalize values ──────────────────────────────────────────────────
   // Units were canonicalized during extraction; dedupe identical candidates here.
   const unique = new Map<string, EvidenceCandidate>()
   for (const c of evidenceCandidates) {
@@ -260,28 +306,39 @@ export async function enrichProduct(row: InputProductRow): Promise<EnrichmentOut
   }
 
   const conflictCount = attributes.filter(a => a.status === 'Conflicting').length
-  stages.push({
-    name: 'Validating information',
-    status: 'done',
-    detail: `${attributes.filter(a => a.status === 'Verified').length} verified · ${attributes.filter(a => a.status === 'Needs Review').length} needs review · ${attributes.filter(a => a.status === 'Unknown').length} unknown`,
-  })
+  const unknownCount = attributes.filter(a => a.status === 'Unknown').length
+  const valued = attributes.filter(a => a.value !== null)
+
+  // ── 7. Detect conflicts (before validation, per workflow order) ──────────
   stages.push({
     name: 'Detecting conflicts',
-    status: 'done',
-    detail: conflictCount > 0 ? `${conflictCount} conflicting attribute(s) — both sources preserved` : 'No cross-source conflicts detected',
+    status: conflictCount > 0 ? 'warning' : 'done',
+    detail: conflictCount > 0
+      ? `${conflictCount} conflicting attribute(s) — both source values preserved for human review`
+      : 'No cross-source disagreements detected',
   })
 
-  // ── 7. Score ─────────────────────────────────────────────────────────────
+  // ── 8. Validate attributes ───────────────────────────────────────────────
+  stages.push({
+    name: 'Validating attributes',
+    status: unknownCount > 0 ? 'warning' : 'done',
+    detail: `${valued.filter(a => a.status === 'Verified').length} verified · ${valued.filter(a => a.status !== 'Verified').length} inferred/needs review · ${unknownCount} unknown`,
+  })
+
+  // ── 9. Calculate confidence ───────────────────────────────────────────────
+  const meanConfidence = valued.length > 0 ? valued.reduce((s, a) => s + a.confidence, 0) / valued.length : 0
+  stages.push({
+    name: 'Calculating confidence',
+    status: valued.length > 0 ? 'done' : 'skipped',
+    detail: `mean confidence ${(meanConfidence * 100).toFixed(0)}% across ${valued.length} populated attribute(s); document evidence outranks input derivation`,
+  })
+
+  // ── 10. Generate Product IQ ───────────────────────────────────────────────
   const iq = computeProductIq(attributes, { probedCount: probes.length })
   stages.push({
-    name: 'Enriching missing attributes',
-    status: attributes.some(a => a.value !== null) ? 'done' : 'skipped',
-    detail: `${attributes.filter(a => a.value !== null).length} populated attribute(s)`,
-  })
-  stages.push({
-    name: 'Generating Product Intelligence Score',
+    name: 'Generating Product IQ',
     status: 'done',
-    detail: `Product IQ ${iq.iqScore}/100 · completeness ${(iq.completeness * 100).toFixed(0)}% · coverage ${(iq.sourceCoverage * 100).toFixed(0)}%`,
+    detail: `Product IQ ${iq.iqScore}/100 = 35% completeness + 30% confidence + 20% evidence coverage + 15% validation`,
   })
 
   const product: EnrichedProduct = {
@@ -301,9 +358,18 @@ export async function enrichProduct(row: InputProductRow): Promise<EnrichmentOut
     completeness: iq.completeness,
     confidence: iq.confidence,
     sourceCoverage: iq.sourceCoverage,
+    validation: iq.validation,
+    probedCount: probes.length,
     status: productStatusFromIq(iq),
     enrichedAt: new Date().toISOString(),
   }
+
+  // ── 11. Prepare commerce-ready record ─────────────────────────────────────
+  stages.push({
+    name: 'Preparing commerce-ready record',
+    status: 'done',
+    detail: `${valued.length} evidence-backed value(s) mapped to the 252-column export contract; ${unknownCount} field(s) left honestly empty`,
+  })
 
   return { product, stages }
 }

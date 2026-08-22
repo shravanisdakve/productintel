@@ -137,6 +137,19 @@ export const api = {
   products: () =>
     fetch('/api/products', { cache: 'no-store' }).then(r => json<{ count: number; products: EnrichedProduct[] }>(r)),
 
+  /** Record a human decision on an attribute (Evidence Inspector actions). */
+  decideAttribute: (
+    sku: string,
+    attribute: string,
+    action: 'accept' | 'edit' | 'unknown' | 'flag' | 'reset',
+    value?: string,
+  ) =>
+    fetch('/api/products/decision', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sku, attribute, action, value }),
+    }).then(r => json<{ ok: boolean }>(r)),
+
   documents: () =>
     fetch('/api/documents', { cache: 'no-store' }).then(r => json<{ documents: ProductDocument[] }>(r)),
 

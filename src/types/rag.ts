@@ -84,6 +84,14 @@ export interface ProductDocument {
  */
 export type ValidationStatus = 'Verified' | 'Needs Review' | 'Conflicting' | 'Unknown'
 
+/** Recorded human decision on an attribute (Evidence Inspector actions). */
+export interface AttributeDecision {
+  action: 'accepted' | 'edited' | 'unknown' | 'flagged'
+  /** New value when action === 'edited'; previous value kept for unknown. */
+  value?: string
+  at: string
+}
+
 export interface ProductAttribute {
   attribute: string
   value: string | null
@@ -99,6 +107,8 @@ export interface ProductAttribute {
   /** Populated when status === 'Conflicting'. */
   competingEvidence?: Evidence[]
   origin: 'document' | 'input' | 'demo'
+  /** Present once a human recorded a decision via the Evidence Inspector. */
+  decision?: AttributeDecision
 }
 
 // ── Products ─────────────────────────────────────────────────────────────────
@@ -172,6 +182,10 @@ export interface EnrichedProduct extends InputProductRow {
   confidence: number
   /** 0..1 */
   sourceCoverage: number
+  /** 0..1 — conflict/low-confidence penalty factor (IQ explainer). */
+  validation?: number
+  /** Number of probed specification slots used for completeness. */
+  probedCount?: number
   status: ProductStatus
   enrichedAt?: string
   runId?: string
@@ -181,18 +195,21 @@ export interface EnrichedProduct extends InputProductRow {
 
 export type StageName =
   | 'Identifying product'
-  | 'Extracting specifications'
+  | 'Resolving manufacturer & brand'
   | 'Classifying product'
-  | 'Retrieving relevant knowledge'
-  | 'Enriching missing attributes'
+  | 'Retrieving evidence'
+  | 'Extracting candidate attributes'
   | 'Normalizing values'
-  | 'Validating information'
   | 'Detecting conflicts'
-  | 'Generating Product Intelligence Score'
+  | 'Validating attributes'
+  | 'Calculating confidence'
+  | 'Generating Product IQ'
+  | 'Preparing commerce-ready record'
 
 export interface StageResult {
   name: StageName
-  status: 'done' | 'failed' | 'skipped'
+  /** done = completed · warning = completed with findings · skipped = not applicable · failed = errored */
+  status: 'done' | 'warning' | 'failed' | 'skipped'
   detail: string
 }
 
@@ -223,6 +240,7 @@ export type IssueType =
   | 'Unverified value'
   | 'Normalization issue'
   | 'Potential product mismatch'
+  | 'Reviewer flag'
 
 export interface ValidationIssue {
   id: string

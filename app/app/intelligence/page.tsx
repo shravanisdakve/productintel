@@ -9,29 +9,36 @@ import {
   ChevronRight,
   CircleSlash,
   FileText,
+  Flag,
+  HelpCircle,
   Info,
   Loader2,
+  Pencil,
   ShieldCheck,
   Sparkles,
   Upload,
   X,
 } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import type { DatasetValidationReport, EnrichedProduct, ProductAttribute, StageResult } from '@/types/rag'
+import type { AttributeDecision, DatasetValidationReport, EnrichedProduct, ProductAttribute, StageResult } from '@/types/rag'
+import { computeProductIq, productStatusFromIq } from '@/lib/enrich/iq'
 import { api } from '@/lib/client/api'
 
 const STAGE_NAMES = [
   'Identifying product',
-  'Extracting specifications',
+  'Resolving manufacturer & brand',
   'Classifying product',
-  'Retrieving relevant knowledge',
-  'Enriching missing attributes',
+  'Retrieving evidence',
+  'Extracting candidate attributes',
   'Normalizing values',
-  'Validating information',
   'Detecting conflicts',
-  'Generating Product Intelligence Score',
+  'Validating attributes',
+  'Calculating confidence',
+  'Generating Product IQ',
+  'Preparing commerce-ready record',
 ]
 
 interface DatasetPreview {
@@ -47,7 +54,7 @@ export default function IntelligencePage() {
   const [processing, setProcessing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<{ product: EnrichedProduct; stages: StageResult[] } | null>(null)
-  const [selected, setSelected] = useState<ProductAttribute | null>(null)
+  const [selected, setSelected] = useState<{ sku: string; attribute: string } | null>(null)
   const [fileName, setFileName] = useState('')
   const [uploadingDoc, setUploadingDoc] = useState(false)
   // custom CSV dataset upload
@@ -357,7 +364,14 @@ export default function IntelligencePage() {
               <Pipeline processing={processing} stages={result?.stages ?? null} />
             )}
             {result ? (
-              <ResultCard product={result.product} onSelect={setSelected} />
+              <ResultCard
+                product={result.product}
+                onSelect={a => setSelected({ sku: result.product.Mfg_Part_Num, attribute: a.attribute })}
+                onReenrich={() => {
+                  setSku(result.product.Mfg_Part_Num)
+                  void generate()
+                }}
+              />
             ) : (
               !processing && <EmptyResult />
             )}
@@ -376,7 +390,18 @@ export default function IntelligencePage() {
           <Database className="size-3.5" /> Every populated value traces to extracted evidence. Unsupported specifications remain Unknown — never invented.
         </div>
       </div>
-      {selected && <EvidenceDrawer attribute={selected} onClose={() => setSelected(null)} />}
+      {selected && result && (
+        <EvidenceInspector
+          attribute={result.product.attributes.find(a => a.attribute === selected.attribute) ?? null}
+          sku={selected.sku}
+          onClose={() => setSelected(null)}
+          onChanged={(action, value) => {
+            setResult(prev =>
+              prev ? { ...prev, product: applyDecisionLocally(prev.product, selected.attribute, action, value) } : prev,
+            )
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -389,6 +414,57 @@ function Database({ className }: { className?: string }) {
       <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
     </svg>
   )
+}
+
+/**
+ * Mirror of src/lib/enrich/decisions.ts apply rules for the ephemeral
+ * single-product result (server-side decisions apply to persisted runs).
+ * Uses the SAME deterministic IQ implementation for identical math.
+ */
+function applyDecisionLocally(
+  product: EnrichedProduct,
+  attributeName: string,
+  action: 'accept' | 'edit' | 'unknown' | 'flag',
+  value?: string,
+): EnrichedProduct {
+  const at = new Date().toISOString()
+  const attributes = product.attributes.map(a => {
+    if (a.attribute !== attributeName) return a
+    switch (action) {
+      case 'accept':
+        return { ...a, decision: { action: 'accepted', at } satisfies AttributeDecision }
+      case 'flag':
+        return { ...a, decision: { action: 'flagged', at } satisfies AttributeDecision }
+      case 'edit':
+        return { ...a, value: value ?? a.value, decision: { action: 'edited', value, at } satisfies AttributeDecision }
+      case 'unknown':
+        return {
+          ...a,
+          value: null,
+          unit: null,
+          confidence: 0,
+          status: 'Unknown' as const,
+          evidenceSnippet: null,
+          page: null,
+          relevanceScore: null,
+          competingEvidence: undefined,
+          decision: { action: 'unknown', ...(a.value ? { value: a.value } : {}), at } satisfies AttributeDecision,
+        }
+      default:
+        return a
+    }
+  })
+  const iq = computeProductIq(attributes, { probedCount: product.probedCount ?? attributes.length })
+  return {
+    ...product,
+    attributes,
+    iqScore: iq.iqScore,
+    completeness: iq.completeness,
+    confidence: iq.confidence,
+    sourceCoverage: iq.sourceCoverage,
+    validation: iq.validation,
+    status: productStatusFromIq(iq),
+  }
 }
 
 function ReportRow({ ok, warn, children }: { ok?: boolean; warn?: boolean; children: React.ReactNode }) {
@@ -614,22 +690,37 @@ function Pipeline({ processing, stages }: { processing: boolean; stages: StageRe
           )}
         </div>
       </CardHeader>
-      <CardContent className="grid gap-2 px-5 py-5 sm:grid-cols-2">
+      <CardContent className="grid gap-2 px-5 py-5 sm:grid-cols-2 xl:grid-cols-3">
         {STAGE_NAMES.map((name, i) => {
           const stage = byName.get(name)
           const done = stage?.status === 'done'
           const skipped = stage?.status === 'skipped'
+          const warning = stage?.status === 'warning'
+          const failed = stage?.status === 'failed'
           return (
-            <div key={name} className="flex items-start gap-2 rounded border border-border/70 bg-background px-3 py-2 text-xs">
+            <div
+              key={name}
+              className={`flex items-start gap-2 rounded border px-3 py-2 text-xs ${
+                failed ? 'border-rose-200 bg-rose-50' : warning ? 'border-amber-200 bg-amber-50/70' : 'border-border/70 bg-background'
+              }`}
+            >
               <span
                 className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold ${
-                  done ? 'bg-emerald-100 text-emerald-700' : skipped ? 'bg-muted text-muted-foreground' : 'bg-muted text-muted-foreground'
+                  done ? 'bg-emerald-100 text-emerald-700'
+                  : warning ? 'bg-amber-100 text-amber-700'
+                  : failed ? 'bg-rose-100 text-rose-700'
+                  : skipped ? 'bg-muted text-muted-foreground'
+                  : 'bg-muted text-muted-foreground'
                 }`}
               >
-                {done ? <Check className="size-3" /> : skipped ? <CircleSlash className="size-3" /> : i + 1}
+                {done ? <Check className="size-3" />
+                : warning ? <AlertTriangle className="size-3" />
+                : failed ? <X className="size-3" />
+                : skipped ? <CircleSlash className="size-3" />
+                : i + 1}
               </span>
               <span className="flex-1">
-                <span className="block">{name}</span>
+                <span className="block leading-snug">{name}</span>
                 {stage && <span className="mt-0.5 block text-[10px] leading-snug text-muted-foreground">{stage.detail}</span>}
               </span>
             </div>
@@ -654,14 +745,37 @@ function EmptyResult() {
 
 const STATUS_STYLES: Record<string, string> = {
   Verified: 'text-emerald-600',
+  Inferred: 'text-blue-600',
   'Needs Review': 'text-amber-600',
   Conflicting: 'text-rose-600',
   Unknown: 'text-muted-foreground',
 }
 
-function ResultCard({ product, onSelect }: { product: EnrichedProduct; onSelect: (a: ProductAttribute) => void }) {
+/** Display label: input-derived values are "Inferred", not authoritative. */
+function statusLabel(a: Pick<ProductAttribute, 'status' | 'origin'>): string {
+  if (a.status === 'Needs Review' && a.origin === 'input') return 'Inferred'
+  return a.status
+}
+
+function ResultCard({
+  product,
+  onSelect,
+  onReenrich,
+}: {
+  product: EnrichedProduct
+  onSelect: (a: ProductAttribute) => void
+  onReenrich: () => void
+}) {
+  const [showIqMath, setShowIqMath] = useState(false)
   const valued = product.attributes.filter(a => a.value !== null)
   const unknownCount = product.attributes.filter(a => a.status === 'Unknown').length
+
+  const factors = [
+    { name: 'Completeness', weight: 35, value: Math.round(product.completeness * 100), note: `${valued.length} of ${product.probedCount ?? valued.length} probed specs have evidence-backed values` },
+    { name: 'Confidence', weight: 30, value: Math.round(product.confidence * 100), note: 'mean per-attribute confidence; documents outrank the input record' },
+    { name: 'Evidence coverage', weight: 20, value: Math.round(product.sourceCoverage * 100), note: `${valued.filter(a => a.origin === 'document').length} attribute(s) backed by uploaded documents` },
+    { name: 'Validation', weight: 15, value: Math.round((product.validation ?? 1) * 100), note: `penalizes conflicts and low-confidence attributes` },
+  ]
 
   return (
     <Card className="rounded-md border-border/80 shadow-none">
@@ -674,15 +788,48 @@ function ResultCard({ product, onSelect }: { product: EnrichedProduct; onSelect:
               {product.manufacturerName ?? 'Manufacturer unknown'} · {product.Mfg_Part_Num}
               {product.category.classpath ? ` · ${product.category.classpath}` : ''}
             </p>
+            <button
+              onClick={onReenrich}
+              className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+            >
+              <Sparkles className="size-3" /> Re-enrich this SKU (picks up newly indexed documents)
+            </button>
           </div>
           <div className="text-right">
-            <p className="font-mono text-3xl font-semibold text-primary">
+            <button
+              onClick={() => setShowIqMath(v => !v)}
+              className="group flex items-center gap-1 text-[10px] text-muted-foreground hover:text-primary"
+              aria-expanded={showIqMath}
+            >
+              <HelpCircle className="size-3 group-hover:text-primary" /> How is this calculated?
+            </button>
+            <p className="mt-1 font-mono text-3xl font-semibold text-primary">
               {product.iqScore}
               <span className="text-sm text-muted-foreground">/100</span>
             </p>
             <p className="text-[10px] text-muted-foreground">Product IQ</p>
           </div>
         </div>
+        {showIqMath && (
+          <div className="mt-4 rounded-md border border-border bg-muted/30 px-4 py-3">
+            <p className="text-[11px] font-semibold">Deterministic formula — same inputs always produce the same score</p>
+            <p className="mt-1 font-mono text-[10px] text-muted-foreground">IQ = 100 × (0.35·completeness + 0.30·confidence + 0.20·coverage + 0.15·validation)</p>
+            <ul className="mt-3 space-y-2">
+              {factors.map(f => (
+                <li key={f.name} className="text-[11px]">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-medium">{f.name} <span className="text-muted-foreground">×{f.weight}%</span></span>
+                    <span className="font-mono">{f.value}%</span>
+                  </div>
+                  <div className="mt-1 h-1 overflow-hidden rounded-full bg-border">
+                    <div className={`h-full rounded-full ${f.value >= 60 ? 'bg-emerald-500' : f.value > 0 ? 'bg-amber-500' : 'bg-rose-400'}`} style={{ width: `${f.value}%` }} />
+                  </div>
+                  <p className="mt-1 text-[10px] leading-snug text-muted-foreground">{f.note}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </CardHeader>
       <CardContent className="px-0">
         <div className="grid grid-cols-3 gap-0 border-b border-border/70 bg-muted/30 px-5 py-3 text-xs">
@@ -713,13 +860,20 @@ function ResultCard({ product, onSelect }: { product: EnrichedProduct; onSelect:
             <tbody className="divide-y divide-border/60">
               {valued.map(a => (
                 <tr key={a.attribute} className="cursor-pointer transition-colors hover:bg-primary/[0.04]" onClick={() => onSelect(a)}>
-                  <td className="px-5 py-3 font-medium">{a.attribute}</td>
+                  <td className="px-5 py-3 font-medium">
+                    {a.attribute}
+                    {a.decision && (
+                      <span className="ml-2 rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[9px] font-medium capitalize text-blue-700">
+                        {a.decision.action}
+                      </span>
+                    )}
+                  </td>
                   <td className="px-3 py-3 font-mono">
                     {a.value} <span className="text-muted-foreground">{a.unit}</span>
                   </td>
                   <td className="px-3 py-3 font-mono">{Math.round(a.confidence * 100)}%</td>
                   <td className="px-3 py-3">
-                    <span className={STATUS_STYLES[a.status]}>{a.status}</span>
+                    <span className={STATUS_STYLES[statusLabel(a)]}>{statusLabel(a)}</span>
                   </td>
                   <td className="px-3 py-3 text-primary">
                     <span className="inline-flex items-center gap-1">
@@ -738,11 +892,13 @@ function ResultCard({ product, onSelect }: { product: EnrichedProduct; onSelect:
             </tbody>
           </table>
         </div>
-        <div className="flex items-center gap-2 px-5 py-3 text-[11px] text-muted-foreground">
-          <Info className="size-3.5 text-primary" />
-          {unknownCount > 0
-            ? `${unknownCount} probed specification(s) returned no evidence and are reported as Unknown.`
-            : 'Click any attribute to inspect its source evidence and validation trail.'}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 text-[11px] text-muted-foreground">
+          <span className="inline-flex items-center gap-1"><Info className="size-3.5 text-primary" /></span>
+          <span><span className="font-medium text-emerald-600">Verified</span> = document-backed</span>
+          <span><span className="font-medium text-blue-600">Inferred</span> = derived from the input record</span>
+          <span><span className="font-medium text-rose-600">Conflicting</span> = sources disagree</span>
+          <span><span className="font-medium">Unknown</span> = no evidence found</span>
+          {unknownCount > 0 && <span>· {unknownCount} probed spec(s) returned nothing and stay empty — never invented.</span>}
         </div>
       </CardContent>
     </Card>
@@ -811,22 +967,66 @@ function BatchCard({
   )
 }
 
-function EvidenceDrawer({ attribute, onClose }: { attribute: ProductAttribute; onClose: () => void }) {
+function EvidenceInspector({
+  attribute,
+  sku,
+  onClose,
+  onChanged,
+}: {
+  attribute: ProductAttribute | null
+  sku: string
+  onClose: () => void
+  onChanged: (action: 'accept' | 'edit' | 'unknown' | 'flag', value?: string) => void
+}) {
+  const [busy, setBusy] = useState<string | null>(null)
+  const [editing, setEditing] = useState(false)
+  const [editValue, setEditValue] = useState('')
+
+  if (!attribute) return null
+
   const conflicting = attribute.status === 'Conflicting' ? attribute.competingEvidence ?? [] : []
+
+  const decide = async (action: 'accept' | 'edit' | 'unknown' | 'flag', value?: string) => {
+    setBusy(action)
+    try {
+      await api.decideAttribute(sku, attribute.attribute, action, value)
+      onChanged(action, value)
+      toast.success(
+        action === 'accept' ? `Accepted ${attribute.attribute} — decision recorded`
+        : action === 'edit' ? `${attribute.attribute} updated to “${value}”`
+        : action === 'unknown' ? `${attribute.attribute} marked Unknown — the previous value is preserved in the audit trail`
+        : `${attribute.attribute} flagged — sent to the Validation Queue`,
+      )
+      setEditing(false)
+      setEditValue('')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not record decision')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const checks = [
+    { ok: attribute.evidenceSnippet != null, text: attribute.evidenceSnippet ? 'Evidence extracted and associated with this record' : 'No supporting evidence found' },
+    { ok: attribute.page != null, text: attribute.page != null ? `Source page referenced (page ${attribute.page})` : 'No document page reference (input-derived)' },
+    { ok: attribute.unit != null, text: attribute.unit ? `Unit recognized and captured (${attribute.unit})` : 'Value carries no unit' },
+    { ok: true, text: sku ? `Associated with ${sku}` : 'Unassociated record' },
+  ]
+
   return (
     <div className="fixed inset-0 z-50">
       <button className="absolute inset-0 cursor-default bg-foreground/20 backdrop-blur-[1px]" onClick={onClose} aria-label="Close evidence" />
-      <aside className="absolute inset-y-0 right-0 w-full max-w-md overflow-y-auto border-l border-border bg-background p-6 shadow-lg animate-fade-in">
-        <div className="flex items-start justify-between border-b border-border pb-5">
+      <aside className="absolute inset-y-0 right-0 flex w-full flex-col overflow-y-auto border-l border-border bg-background shadow-lg animate-fade-in sm:max-w-md">
+        <div className="flex items-start justify-between border-b border-border px-6 pb-5 pt-6">
           <div>
-            <p className="font-mono text-[10px] uppercase tracking-widest text-primary">Evidence trace</p>
+            <p className="font-mono text-[10px] uppercase tracking-widest text-primary">Evidence inspector</p>
             <h2 className="mt-2 text-xl font-semibold">{attribute.attribute}</h2>
           </div>
           <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close">
             <X className="size-4" />
           </Button>
         </div>
-        <div className="space-y-5 pt-6">
+        <div className="flex-1 space-y-5 px-6 py-6">
           <div className="grid grid-cols-2 gap-4">
             <div>
               <p className="text-xs text-muted-foreground">Value</p>
@@ -836,23 +1036,35 @@ function EvidenceDrawer({ attribute, onClose }: { attribute: ProductAttribute; o
             </div>
             <div>
               <p className="text-xs text-muted-foreground">Confidence</p>
-              <p className={`mt-1 text-2xl font-semibold ${attribute.value ? STATUS_STYLES[attribute.status] : 'text-muted-foreground'}`}>
+              <p className={`mt-1 text-2xl font-semibold ${attribute.value ? STATUS_STYLES[statusLabel(attribute)] : 'text-muted-foreground'}`}>
                 {attribute.value ? `${Math.round(attribute.confidence * 100)}%` : '—'}
               </p>
+              {attribute.value && (
+                <p className={`text-[11px] font-medium ${STATUS_STYLES[statusLabel(attribute)]}`}>{statusLabel(attribute)}</p>
+              )}
             </div>
           </div>
+
+          {attribute.decision && (
+            <div className="rounded-md border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs text-blue-800">
+              <span className="font-semibold capitalize">Human reviewed · {attribute.decision.action}</span>
+              {attribute.decision.value && <> — now “{attribute.decision.value}”</>}
+              {attribute.decision.action === 'unknown' && attribute.decision.value && <> (previous value “{attribute.decision.value}” preserved)</>}
+              {' '}· {new Date(attribute.decision.at).toLocaleString()}
+            </div>
+          )}
 
           {attribute.evidenceSnippet ? (
             <div className={`rounded-md border p-4 ${attribute.status === 'Verified' ? 'border-emerald-200 bg-emerald-50/70' : 'border-amber-200 bg-amber-50/70'}`}>
               <div className={`flex items-center gap-2 text-xs font-semibold ${attribute.status === 'Verified' ? 'text-emerald-700' : 'text-amber-700'}`}>
-                <Check className="size-4" /> {attribute.status}
+                <ShieldCheck className="size-4" /> {statusLabel(attribute)}
                 {attribute.origin === 'input' && ' · derived from input record'}
               </div>
               <p className="mt-3 text-sm leading-relaxed text-foreground/90">&ldquo;{attribute.evidenceSnippet}&rdquo;</p>
             </div>
           ) : (
             <div className="rounded-md border border-border bg-muted/30 p-4 text-sm text-muted-foreground">
-              No evidence found in any indexed source. The value is intentionally left empty — ProductIntel does not invent specifications.
+              No supporting evidence found. The value is intentionally left empty — ProductIntel does not invent specifications.
             </div>
           )}
 
@@ -874,17 +1086,66 @@ function EvidenceDrawer({ attribute, onClose }: { attribute: ProductAttribute; o
           )}
 
           <div className="space-y-3">
-            <Detail label="Source" value={attribute.sourceDocument ?? '—'} />
+            <Detail label="Source type" value={attribute.origin === 'input' ? 'Input Dataset' : 'Manufacturer Datasheet'} />
+            <Detail label="Source field" value={attribute.origin === 'input' ? 'Part_Desc · input record' : attribute.sourceDocument ?? '—'} />
+            <Detail label="Source document" value={attribute.origin === 'document' ? attribute.sourceDocument ?? '—' : '—'} />
             <Detail label="Page" value={attribute.page != null ? `Page ${attribute.page}` : '—'} />
+            <Detail label="Normalization" value={attribute.unit ? 'unit canonicalized during extraction' : 'verbatim value'} />
             <Detail label="Retrieval relevance" value={attribute.relevanceScore != null ? `${Math.round(attribute.relevanceScore * 100)}%` : '—'} />
-            <Detail label="Validation status" value={attribute.status} />
+            <Detail label="Validation state" value={statusLabel(attribute)} />
           </div>
-          <div className="border-t border-border pt-5">
-            <p className="text-xs font-semibold">Why this matters</p>
-            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-              ProductIntel ties every enriched attribute to the exact evidence used. Upload manufacturer documents to upgrade input-derived values into verified, page-referenced facts.
-            </p>
+
+          <div className="rounded-md border border-border bg-muted/20 px-4 py-3">
+            <p className="text-xs font-semibold">Validation trail</p>
+            <ul className="mt-2 space-y-1.5">
+              {checks.map((c, i) => (
+                <li key={i} className="flex items-start gap-2 text-[11px]">
+                  {c.ok ? <Check className="mt-0.5 size-3 shrink-0 text-emerald-600" /> : <X className="mt-0.5 size-3 shrink-0 text-muted-foreground" />}
+                  <span className={c.ok ? '' : 'text-muted-foreground'}>{c.text}</span>
+                </li>
+              ))}
+            </ul>
           </div>
+
+          {attribute.value !== null && (
+            <div>
+              <p className="mb-2 text-xs font-semibold">Reviewer actions</p>
+              {editing ? (
+                <div className="space-y-2">
+                  <Input
+                    value={editValue}
+                    onChange={e => setEditValue(e.target.value)}
+                    placeholder={`Corrected value for ${attribute.attribute}…`}
+                    autoFocus
+                  />
+                  <div className="flex gap-2">
+                    <Button size="sm" onClick={() => decide('edit', editValue.trim() || undefined)} disabled={!editValue.trim() || busy === 'edit'}>
+                      {busy === 'edit' ? <Loader2 className="mr-1 size-3.5 animate-spin" /> : <Check className="mr-1 size-3.5" />} Save correction
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  <Button size="sm" variant="outline" onClick={() => decide('accept')} disabled={busy !== null || attribute.decision?.action === 'accepted'}>
+                    {busy === 'accept' ? <Loader2 className="mr-1 size-3.5 animate-spin" /> : <Check className="mr-1 size-3.5" />} Accept
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => { setEditing(true); setEditValue(attribute.value ?? '') }} disabled={busy !== null}>
+                    <Pencil className="mr-1 size-3.5" /> Edit
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => decide('unknown')} disabled={busy !== null}>
+                    {busy === 'unknown' ? <Loader2 className="mr-1 size-3.5 animate-spin" /> : <CircleSlash className="mr-1 size-3.5" />} Mark Unknown
+                  </Button>
+                  <Button size="sm" variant="outline" className="border-rose-200 text-rose-700 hover:bg-rose-50" onClick={() => decide('flag')} disabled={busy !== null || attribute.decision?.action === 'flagged'}>
+                    {busy === 'flag' ? <Loader2 className="mr-1 size-3.5 animate-spin" /> : <Flag className="mr-1 size-3.5" />} Flag Conflict
+                  </Button>
+                </div>
+              )}
+              <p className="mt-2 text-[10px] leading-snug text-muted-foreground">
+                Decisions persist across re-enrichment runs and are recorded in the validation trail.
+              </p>
+            </div>
+          )}
         </div>
       </aside>
     </div>
