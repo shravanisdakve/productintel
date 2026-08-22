@@ -5,6 +5,7 @@ import type {
   EnrichedProduct,
   EnrichmentRun,
   ProductDocument,
+  SessionUser,
   StageResult,
   ValidationIssue,
 } from '@/types/rag'
@@ -156,4 +157,46 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id, action, value }),
     }).then(r => json<{ ok: boolean }>(r)),
+
+  // ── Account / session ───────────────────────────────────────────────────
+  sessionUser: () =>
+    fetch('/api/auth/session', { cache: 'no-store' }).then(r => json<{ user: SessionUser | null }>(r)),
+
+  signUp: (name: string, email: string, password: string) =>
+    fetch('/api/auth/signup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, email, password }),
+    }).then(r => json<{ user?: SessionUser; error?: string }>(r)),
+
+  signIn: (email: string, password: string) =>
+    fetch('/api/auth/signin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    }).then(r => json<{ user?: SessionUser; error?: string }>(r)),
+
+  signOut: () =>
+    fetch('/api/auth/signout', { method: 'POST' }).then(r => json<{ ok: boolean }>(r)),
+
+  updateProfile: (patch: { name?: string; email?: string }) =>
+    fetch('/api/auth/session', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    }).then(r => json<{ user?: SessionUser; error?: string }>(r)),
+
+  updatePrefs: (prefs: Record<string, unknown>) =>
+    fetch('/api/auth/session', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prefs }),
+    }).then(r => json<{ user?: SessionUser; error?: string }>(r)),
+
+  changePassword: (currentPassword: string, newPassword: string) =>
+    fetch('/api/auth/session', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }).then(r => json<{ ok?: boolean; error?: string }>(r)),
 }

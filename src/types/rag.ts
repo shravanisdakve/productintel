@@ -222,3 +222,15 @@ export interface ValidationIssue {
   status: 'open' | 'approved' | 'edited' | 'investigating'
   evidence?: Evidence[]
 }
+
+/** Signed-in account as exposed to the client (never includes credentials). */
+export interface SessionUser {
+  id: string
+  name: string
+  email: string
+  createdAt: string
+  prefs: {
+    defaultBatchSize?: number
+    autoScrollRunLog?: boolean
+  }
+}

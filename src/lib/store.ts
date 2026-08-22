@@ -16,6 +16,8 @@ export const paths = {
   runsDir: path.join(DATA_ROOT, 'runs'),
   exportsDir: path.join(DATA_ROOT, 'exports'),
   issues: path.join(DATA_ROOT, 'issues.json'),
+  users: path.join(DATA_ROOT, 'users.json'),
+  sessions: path.join(DATA_ROOT, 'sessions.json'),
 }
 
 export async function ensureDataDirs(): Promise<void> {

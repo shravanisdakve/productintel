@@ -3,16 +3,21 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import {
+  Activity,
   AlertTriangle,
   ArrowRight,
   ChevronRight,
   CircleGauge,
+  CircleSlash,
+  Clock,
   Database,
   FileWarning,
+  ListChecks,
   PackageCheck,
   ShieldCheck,
   Sparkles,
   TrendingUp,
+  XCircle,
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -42,31 +47,53 @@ interface Metrics {
 export default function DashboardHome() {
   const [state, setState] = useState<AppState | null>(null)
   const [products, setProducts] = useState<EnrichedProduct[]>([])
+  const [issueStats, setIssueStats] = useState<{ total: number; open: number } | null>(null)
 
   useEffect(() => {
     api.state().then(setState).catch(() => {})
     api.products().then(r => setProducts(r.products)).catch(() => {})
+    api.issues().then(r => setIssueStats({ total: r.issues.length, open: r.openCount })).catch(() => {})
   }, [])
 
   // Real metrics only exist after a completed enrichment run. Before that the
   // dashboard shows the actual dataset state and honest "no run yet" placeholders.
   const hasRun = !!state && !state.demoMode && products.length > 0
   const dataset = state?.dataset ?? null
+  const lastRun = state?.lastRun ?? null
 
-  const metrics: Metrics = hasRun
-    ? (() => {
-        const conflicts = products.reduce((s, p) => s + p.attributes.filter(a => a.status === 'Conflicting').length, 0)
-        const needsReview = products.filter(p => p.status !== 'Validated').length
-        return {
-          totalProducts: (dataset?.count ?? products.length).toLocaleString(),
-          totalProductsNote: dataset ? dataset.sourceName : 'enriched records',
-          enrichedProducts: `${products.length.toLocaleString()}${dataset ? ` (${Math.round((products.length / dataset.count) * 100)}% of dataset)` : ''}`,
-          needsReview: String(needsReview),
-          conflicts: String(conflicts),
-          avgIq: `${Math.round(products.reduce((s, p) => s + p.iqScore, 0) / products.length)}/100`,
-          avgCompleteness: `${Math.round((products.reduce((s, p) => s + p.completeness, 0) / products.length) * 100)}%`,
-        }
-      })()
+  // ── Derived from persisted state only ──────────────────────────────────────
+  const derived = (() => {
+    if (!hasRun) return null
+    const attrCount = (status: string) => products.reduce((s, p) => s + p.attributes.filter(a => a.status === status).length, 0)
+    const pctOf = (f: (p: EnrichedProduct) => number) =>
+      Math.round((products.reduce((s, p) => s + f(p), 0) / products.length) * 100)
+    const validated = products.filter(p => p.status === 'Validated').length
+    return {
+      enrichedCount: products.length,
+      pending: Math.max((dataset?.count ?? products.length) - products.length, 0),
+      failed: lastRun?.failed ?? 0,
+      needsReview: products.filter(p => p.status !== 'Validated').length,
+      conflicts: attrCount('Conflicting'),
+      unknownAttrs: attrCount('Unknown'),
+      completeness: pctOf(p => p.completeness),
+      confidence: pctOf(p => p.confidence),
+      coverage: pctOf(p => p.sourceCoverage),
+      avgIq: Math.round(products.reduce((s, p) => s + p.iqScore, 0) / products.length),
+      validated,
+      validationPct: Math.round((validated / products.length) * 100),
+    }
+  })()
+
+  const metrics: Metrics = hasRun && derived
+    ? {
+        totalProducts: (dataset?.count ?? products.length).toLocaleString(),
+        totalProductsNote: dataset ? dataset.sourceName : 'enriched records',
+        enrichedProducts: `${derived.enrichedCount.toLocaleString()}${dataset ? ` (${Math.round((derived.enrichedCount / dataset.count) * 100)}% of dataset)` : ''}`,
+        needsReview: String(derived.needsReview),
+        conflicts: String(derived.conflicts),
+        avgIq: `${derived.avgIq}/100`,
+        avgCompleteness: `${derived.completeness}%`,
+      }
     : {
         totalProducts: dataset ? dataset.count.toLocaleString() : '—',
         totalProductsNote: dataset ? `Loaded from ${dataset.sourceName}` : 'No dataset loaded',
@@ -80,22 +107,25 @@ export default function DashboardHome() {
   const metricCards = [
     { label: 'Total Products', value: metrics.totalProducts, note: metrics.totalProductsNote, icon: PackageCheck, color: 'text-primary' },
     { label: 'Enriched Products', value: metrics.enrichedProducts, note: hasRun ? 'via enrichment pipeline' : 'No enrichment run yet', icon: Sparkles, color: 'text-emerald-600' },
+    { label: 'Pending', value: hasRun && derived ? String(derived.pending) : '—', note: hasRun ? 'rows not yet enriched' : 'No enrichment run yet', icon: Clock, color: 'text-slate-500' },
+    { label: 'Failed', value: hasRun && derived ? String(derived.failed) : '—', note: hasRun ? 'captured per-product errors' : 'No enrichment run yet', icon: XCircle, color: 'text-rose-600' },
     { label: 'Needs Review', value: metrics.needsReview, note: hasRun ? 'human-in-the-loop queue' : 'No enrichment run yet', icon: AlertTriangle, color: 'text-amber-600' },
     { label: 'Data Conflicts', value: metrics.conflicts, note: hasRun ? 'both sources preserved' : 'No enrichment run yet', icon: FileWarning, color: 'text-rose-600' },
+    { label: 'Unknown Attributes', value: hasRun && derived ? String(derived.unknownAttrs) : '—', note: hasRun ? 'no evidence found — left null' : 'No enrichment run yet', icon: CircleSlash, color: 'text-slate-500' },
     { label: 'Avg Product IQ', value: metrics.avgIq, note: hasRun ? 'computed from evidence' : 'No enrichment run yet', icon: CircleGauge, color: 'text-primary' },
-    { label: 'Avg Completeness', value: metrics.avgCompleteness, note: hasRun ? 'probed specs with values' : 'No enrichment run yet', icon: TrendingUp, color: 'text-emerald-600' },
+    { label: 'Completeness', value: metrics.avgCompleteness, note: hasRun ? 'probed specs with values' : 'No enrichment run yet', icon: TrendingUp, color: 'text-emerald-600' },
+    { label: 'Confidence', value: hasRun && derived ? `${derived.confidence}%` : '—', note: hasRun ? 'evidence-weighted average' : 'No enrichment run yet', icon: ShieldCheck, color: 'text-emerald-600' },
+    { label: 'Evidence Coverage', value: hasRun && derived ? `${derived.coverage}%` : '—', note: hasRun ? 'attributes backed by indexed documents' : 'No enrichment run yet', icon: Database, color: 'text-sky-600' },
+    { label: 'Validation State', value: hasRun && issueStats ? (issueStats.total === 0 ? 'Clear' : `${issueStats.open} open`) : '—', note: hasRun && issueStats ? `${issueStats.total} issue(s) detected · ${issueStats.open} open` : 'No enrichment run yet', icon: ListChecks, color: hasRun && issueStats?.open === 0 ? 'text-emerald-600' : 'text-amber-600' },
   ]
 
-  const health = hasRun
-    ? (() => {
-        const pct = (f: (p: EnrichedProduct) => number) => Math.round((products.reduce((s, p) => s + f(p), 0) / products.length) * 100)
-        return [
-          { label: 'Completeness', value: pct(p => p.completeness), tone: 'bg-primary', detail: 'Probed specifications with values' },
-          { label: 'Confidence', value: pct(p => p.confidence), tone: 'bg-emerald-500', detail: 'Evidence-weighted attribute confidence' },
-          { label: 'Validation status', value: Math.round((products.filter(p => p.status === 'Validated').length / products.length) * 100), tone: 'bg-amber-500', detail: `${products.filter(p => p.status === 'Validated').length} products validated` },
-          { label: 'Source coverage', value: pct(p => p.sourceCoverage), tone: 'bg-sky-500', detail: 'Attributes backed by indexed documents' },
-        ]
-      })()
+  const health = hasRun && derived
+    ? [
+        { label: 'Completeness', value: derived.completeness, tone: 'bg-primary', detail: 'Probed specifications with values' },
+        { label: 'Confidence', value: derived.confidence, tone: 'bg-emerald-500', detail: 'Evidence-weighted attribute confidence' },
+        { label: 'Validation status', value: derived.validationPct, tone: 'bg-amber-500', detail: `${derived.validated} products validated` },
+        { label: 'Source coverage', value: derived.coverage, tone: 'bg-sky-500', detail: 'Attributes backed by indexed documents' },
+      ]
     : null
 
   const attention: AttentionItem[] = !hasRun
@@ -165,6 +195,55 @@ export default function DashboardHome() {
             )
           })}
         </section>
+
+        {lastRun && (
+          <Card className="rounded-md border-border/80 shadow-none">
+            <CardContent className="flex flex-col gap-4 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex items-center gap-3">
+                {(() => {
+                  const tone =
+                    lastRun.status === 'completed' ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : lastRun.status === 'failed' ? 'bg-rose-50 text-rose-700 border-rose-200'
+                    : 'bg-amber-50 text-amber-700 border-amber-200'
+                  return (
+                    <span className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[11px] font-medium capitalize ${tone}`}>
+                      <span className={`h-1.5 w-1.5 rounded-full ${lastRun.status === 'completed' ? 'bg-emerald-500' : lastRun.status === 'failed' ? 'bg-rose-500' : 'animate-pulse bg-amber-500'}`} />
+                      {lastRun.status}
+                    </span>
+                  )
+                })()}
+                <div>
+                  <p className="flex items-center gap-2 text-sm font-medium">
+                    <Activity className="size-3.5 text-muted-foreground" />
+                    Latest enrichment run
+                  </p>
+                  <p className="font-mono text-[11px] text-muted-foreground">
+                    {lastRun.id.slice(0, 8)} · started {new Date(lastRun.createdAt).toLocaleString()} · updated {new Date(lastRun.updatedAt).toLocaleTimeString()}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-5">
+                <div className="text-right text-xs">
+                  <p className="font-mono text-sm font-semibold">{lastRun.processed.toLocaleString()} / {lastRun.total.toLocaleString()}</p>
+                  <p className="text-muted-foreground">rows processed</p>
+                </div>
+                <div className="w-40">
+                  <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                    <div
+                      className={`h-full rounded-full ${lastRun.status === 'failed' ? 'bg-rose-500' : lastRun.status === 'completed' ? 'bg-emerald-500' : 'bg-amber-500'}`}
+                      style={{ width: `${lastRun.total ? Math.round((lastRun.processed / lastRun.total) * 100) : 0}%` }}
+                    />
+                  </div>
+                  <div className="mt-1.5 flex justify-between text-[11px] text-muted-foreground">
+                    <span className="text-emerald-600">{lastRun.succeeded.toLocaleString()} ok</span>
+                    <span className={lastRun.failed > 0 ? 'font-medium text-rose-600' : ''}>{lastRun.failed.toLocaleString()} failed</span>
+                    <span>{Math.max(lastRun.total - lastRun.processed, 0).toLocaleString()} pending</span>
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         <div className="grid gap-5 xl:grid-cols-[1.35fr_0.65fr]">
           <Card className="rounded-md border-border/80 shadow-none">
