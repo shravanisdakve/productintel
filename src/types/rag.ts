@@ -103,7 +103,10 @@ export interface ProductAttribute {
 
 // ── Products ─────────────────────────────────────────────────────────────────
 
-/** Exact UniHack input schema — the only product fields we receive. */
+/** Exact UniHack input schema — the only product fields we receive.
+ *  Arbitrary evaluation datasets are projected onto this canonical shape at
+ *  import time via the semantic schema mapper; unrecognized source columns
+ *  are preserved verbatim in `passthrough` and never dropped. */
 export interface InputProductRow {
   Mfg_Part_Num: string
   Part_Desc: string
@@ -111,6 +114,15 @@ export interface InputProductRow {
   Unilog_Brand: string
   DIB_Brand: string
   Part_Manuf: string
+  /** Original CSV columns with no recognized semantic role, kept verbatim. */
+  passthrough?: Record<string, string>
+}
+
+/** One recognized semantic-field → source-column mapping. */
+export interface SemanticFieldMapping {
+  field: string
+  label: string
+  column: string
 }
 
 /** Pre-import CSV validation report (shown to the user before committing). */
@@ -130,6 +142,12 @@ export interface DatasetValidationReport {
   duplicatePartNumbers: { sku: string; occurrences: number }[]
   duplicatePartNumberCount: number
   blockingError: string | null
+  /** Semantic fields recognized in the input (schema-mapping layer). */
+  mappings: SemanticFieldMapping[]
+  /** Original columns kept as passthrough without a semantic role. */
+  unmappedColumns: string[]
+  /** Core semantic fields with no matching column (graceful degradation). */
+  missingCoreFields: string[]
 }
 
 export type ProductStatus = 'Validated' | 'Needs review' | 'Investigate' | 'Unenriched'

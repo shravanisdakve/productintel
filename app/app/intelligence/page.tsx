@@ -278,7 +278,7 @@ export default function IntelligencePage() {
                     <Upload className="size-5 text-amber-700" />
                     <p className="text-xs font-medium text-amber-900">Drag &amp; drop your CSV here, or click to browse</p>
                     <p className="text-[11px] text-muted-foreground">
-                      Required columns: Mfg_Part_Num, Part_Desc, E1_Brand, Unilog_Brand, DIB_Brand, Part_Manuf · max 20 MB
+                      Flexible columns — part numbers, descriptions, brands &amp; manufacturers are recognized automatically · max 20 MB
                     </p>
                   </>
                 )}
@@ -437,7 +437,20 @@ function CsvReportCard({
           ) : (
             <>
               <ReportRow ok>{r.detectedRows.toLocaleString()} row{r.detectedRows === 1 ? '' : 's'} detected</ReportRow>
-              <ReportRow ok>Required columns present ({r.columnCount} columns total)</ReportRow>
+              <ReportRow ok>{r.columnCount} column{r.columnCount === 1 ? '' : 's'} detected · schema mapped automatically</ReportRow>
+              {r.mappings.length > 0 && (
+                <ReportRow ok>
+                  Recognized:{' '}
+                  <span className="text-muted-foreground">
+                    {r.mappings.map(m => `${m.label} ← ${m.column}`).join(' · ')}
+                  </span>
+                </ReportRow>
+              )}
+              {r.missingCoreFields.length > 0 && (
+                <ReportRow warn>
+                  Not found in this file: <span className="text-muted-foreground">{r.missingCoreFields.join(', ')} — related fields degrade gracefully (Unknown / blank), nothing is invented</span>
+                </ReportRow>
+              )}
               {r.malformedRows > 0 ? (
                 <ReportRow warn>{r.malformedRows} malformed row{r.malformedRows === 1 ? '' : 's'} (unexpected column count)</ReportRow>
               ) : (
@@ -461,8 +474,10 @@ function CsvReportCard({
                 <ReportRow ok>All part numbers unique</ReportRow>
               )}
               {r.blankRowsSkipped > 0 && <ReportRow warn>{r.blankRowsSkipped} blank line{r.blankRowsSkipped === 1 ? '' : 's'} skipped</ReportRow>}
-              {r.unexpectedHeaders.length > 0 && (
-                <ReportRow warn>Unexpected column{r.unexpectedHeaders.length === 1 ? '' : 's'} ignored: {r.unexpectedHeaders.join(', ')}</ReportRow>
+              {r.unmappedColumns.length > 0 && (
+                <ReportRow warn>
+                  Extra column{r.unmappedColumns.length === 1 ? '' : 's'} kept as passthrough (not enriched): <span className="text-muted-foreground">{r.unmappedColumns.join(', ')}</span>
+                </ReportRow>
               )}
             </>
           )}

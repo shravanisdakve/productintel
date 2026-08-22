@@ -4,21 +4,34 @@ import type { DatasetValidationReport, InputProductRow } from '@/types/rag'
 import { parseCsv, parseCsvTable } from '@/lib/csv'
 import { paths, readJson, writeJson } from '@/lib/store'
 import { SAMPLE_INPUT_CSV } from '@/lib/unihack/schema'
+import { mapSchema, type SchemaMap, type SemanticField, type SemanticMapping } from '@/lib/schema-map'
 
 /**
- * UniHack input dataset: 6 columns (Mfg_Part_Num, Part_Desc, E1_Brand,
- * Unilog_Brand, DIB_Brand, Part_Manuf). Parsed once and persisted so batch
- * runs and the catalog read from a stable snapshot.
+ * UniHack input datasets.
+ *
+ * The sample ships six columns (Mfg_Part_Num, Part_Desc, E1_Brand,
+ * Unilog_Brand, DIB_Brand, Part_Manuf) but evaluation data may name columns
+ * differently or carry extra fields. Headers are mapped to SEMANTIC fields
+ * via src/lib/schema-map.ts and every row is projected onto the canonical
+ * internal shape the pipeline consumes — while ALL original columns are
+ * preserved as passthrough so no input information is ever lost.
+ *
+ * Row-for-row fidelity is contractual: EVERY csv data row is kept, even
+ * blank-SKU rows and duplicates.
  */
 
 export interface DatasetState {
   loadedAt: string
   sourceName: string
   count: number
+  /** Original CSV headers, verbatim. */
+  headers: string[]
+  /** Semantic field → source column mappings recognized at import time. */
+  mappings: SemanticMapping[]
+  /** Original headers not tied to any semantic concept (kept as passthrough). */
+  unmappedColumns: string[]
   rows: InputProductRow[]
 }
-
-export const REQUIRED_INPUT_COLUMNS = ['Mfg_Part_Num', 'Part_Desc', 'E1_Brand', 'Unilog_Brand', 'DIB_Brand', 'Part_Manuf']
 
 /** Max CSV upload size accepted for validation/import. */
 export const MAX_CSV_BYTES = 20 * 1024 * 1024
@@ -44,6 +57,9 @@ export async function validateDatasetCsv(buffer: Buffer, fileName: string): Prom
     duplicatePartNumbers: [],
     duplicatePartNumberCount: 0,
     blockingError: null,
+    mappings: [],
+    unmappedColumns: [],
+    missingCoreFields: [],
   }
 
   // Encoding: strict UTF-8 decode — binary or non-UTF-8 files are rejected.
@@ -65,6 +81,12 @@ export async function validateDatasetCsv(buffer: Buffer, fileName: string): Prom
   const headers = grid[0].map(h => h.trim())
   report.columnCount = headers.length
 
+  // Semantic recognition — works regardless of header spelling.
+  const schemaMap = mapSchema(headers)
+  report.mappings = schemaMap.mappings
+  report.unmappedColumns = schemaMap.unmappedColumns
+  report.missingCoreFields = schemaMap.missingCore.map(f => f.label)
+
   const dataRows = grid.slice(1)
   const meaningful = dataRows.filter(cells => cells.some(c => c.trim() !== ''))
   report.blankRowsSkipped = dataRows.length - meaningful.length
@@ -72,31 +94,38 @@ export async function validateDatasetCsv(buffer: Buffer, fileName: string): Prom
   // Column-count consistency (malformed rows).
   report.malformedRows = meaningful.filter(cells => cells.length !== headers.length).length
 
-  // Headers: required vs unexpected.
-  report.missingHeaders = REQUIRED_INPUT_COLUMNS.filter(h => !headers.includes(h))
-  report.requiredPresent = report.missingHeaders.length === 0
-  report.unexpectedHeaders = headers.filter(h => h !== '' && !REQUIRED_INPUT_COLUMNS.includes(h))
+  // Extra columns are KEPT as passthrough (never dropped) — surfaced as info.
+  report.unexpectedHeaders = schemaMap.unmappedColumns
 
-  // Row-level stats (aligned by header name, same as import).
+  // Identity resolution: an explicit part number OR any SKU-ish identifier.
+  const idColumn = schemaMap.byField.partNumber ?? schemaMap.byField.sku ?? null
+  const hasDescription = schemaMap.byField.description !== undefined
+  report.requiredPresent = idColumn !== null || hasDescription
+  report.missingHeaders = report.requiredPresent ? [] : ['product identifier / description']
+
+  // Row-level stats aligned by resolved keys — same projection as import.
   const { rows } = parseCsvTable(text)
-  const skuKey = rows.some(r => 'Mfg_Part_Num' in r) ? 'Mfg_Part_Num' : null
-  if (skuKey) {
-    report.emptySkuRows = rows.filter(r => !(r[skuKey] ?? '').trim()).length
+  if (idColumn) {
+    report.emptySkuRows = rows.filter(r => !(r[idColumn] ?? '').trim()).length
+  } else {
+    report.emptySkuRows = rows.length
+  }
 
-    let uniqueCount = 0
-    const seen = new Set<string>()
-    for (const r of rows) {
-      const sig = REQUIRED_INPUT_COLUMNS.map(c => r[c] ?? '').join('\u0000')
-      if (!seen.has(sig)) {
-        seen.add(sig)
-        uniqueCount++
-      }
+  let uniqueCount = 0
+  const seen = new Set<string>()
+  for (const r of rows) {
+    const sig = headers.map(h => r[h] ?? '').join('\u0000')
+    if (!seen.has(sig)) {
+      seen.add(sig)
+      uniqueCount++
     }
-    report.exactDuplicateRows = rows.length - uniqueCount
+  }
+  report.exactDuplicateRows = rows.length - uniqueCount
 
+  if (idColumn) {
     const counts = new Map<string, number>()
     for (const r of rows) {
-      const sku = (r[skuKey] ?? '').trim()
+      const sku = (r[idColumn] ?? '').trim()
       if (!sku) continue
       counts.set(sku, (counts.get(sku) ?? 0) + 1)
     }
@@ -107,31 +136,60 @@ export async function validateDatasetCsv(buffer: Buffer, fileName: string): Prom
 
   report.detectedRows = meaningful.length
 
-  if (!report.requiredPresent) {
-    report.blockingError = `Missing required column(s): ${report.missingHeaders.join(', ')}`
+  if (!report.encodingOk) {
+    // already handled above
+  } else if (!report.requiredPresent) {
+    report.blockingError =
+      'No recognizable product identity: expected a part number / SKU / description column (e.g. Mfg_Part_Num, MPN, SKU, Part_Desc…)'
   } else if (report.detectedRows === 0) {
     report.blockingError = 'No product rows found (empty dataset)'
   }
   return report
 }
 
+/**
+ * Project an arbitrary raw CSV row onto the canonical pipeline shape using
+ * the recognized schema mapping. Identifiers stay VERBATIM strings — no
+ * coercion, no leading-zero loss. Original columns ride along untouched.
+ */
+function projectRow(
+  raw: Record<string, string>,
+  map: SchemaMap,
+): InputProductRow {
+  const pick = (f: SemanticField): string => {
+    const col = map.byField[f]
+    return col ? (raw[col] ?? '').trim() : ''
+  }
+  // Preserve every column the mapper did NOT claim — no input data is lost.
+  const passthrough: Record<string, string> = {}
+  for (const col of map.unmappedColumns) passthrough[col] = raw[col] ?? ''
+  return {
+    // Canonical fields consumed everywhere downstream:
+    Mfg_Part_Num: pick('partNumber') || pick('sku'),
+    Part_Desc: pick('description'),
+    E1_Brand: pick('brandE1'),
+    Unilog_Brand: pick('brandUnilog'),
+    DIB_Brand: pick('brandDIB'),
+    Part_Manuf: pick('manufacturer'),
+    passthrough,
+  }
+}
+
 export async function loadDatasetFromCsvText(text: string, sourceName: string): Promise<DatasetState> {
   const { headers, rows } = parseCsvTable(text)
-  const missing = REQUIRED_INPUT_COLUMNS.filter(h => !headers.includes(h))
-  if (missing.length > 0) {
-    throw new Error(`Input CSV is missing required column(s): ${missing.join(', ')}`)
+  const schemaMap = mapSchema(headers)
+
+  const idColumn = schemaMap.byField.partNumber ?? schemaMap.byField.sku ?? null
+  const hasDescription = schemaMap.byField.description !== undefined
+  if (!idColumn && !hasDescription) {
+    throw new Error(
+      'Input CSV has no recognizable product identity — include a part number / SKU or description column',
+    )
   }
 
   // Row-for-row fidelity: keep EVERY csv data row, even rows with a blank
   // part number — the export contract requires one output row per input row.
-  const valid = rows.map(r => ({
-    Mfg_Part_Num: (r.Mfg_Part_Num ?? '').trim(),
-    Part_Desc: (r.Part_Desc ?? '').trim(),
-    E1_Brand: r.E1_Brand ?? '',
-    Unilog_Brand: r.Unilog_Brand ?? '',
-    DIB_Brand: r.DIB_Brand ?? '',
-    Part_Manuf: r.Part_Manuf ?? '',
-  }))
+  const valid = rows.map(r => projectRow(r, schemaMap))
 
   if (valid.length === 0) throw new Error('Input CSV contains no product rows')
 
@@ -139,6 +197,9 @@ export async function loadDatasetFromCsvText(text: string, sourceName: string): 
     loadedAt: new Date().toISOString(),
     sourceName,
     count: valid.length,
+    headers,
+    mappings: schemaMap.mappings,
+    unmappedColumns: schemaMap.unmappedColumns,
     rows: valid,
   }
   await writeJson(paths.dataset, state)
