@@ -64,6 +64,13 @@ export default function IntelligencePage() {
   const [batchProgress, setBatchProgress] = useState<{ processed: number; total: number; succeeded: number; failed: number; status: string } | null>(null)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
+  // Pre-fill the batch limit from the signed-in user's saved preference.
+  useEffect(() => {
+    api.sessionUser().then(r => {
+      if (r.user?.prefs?.defaultBatchSize) setBatchLimit(r.user.prefs.defaultBatchSize)
+    }).catch(() => {})
+  }, [])
+
   const refreshDataset = useCallback(() => {
     fetch('/api/dataset', { cache: 'no-store' })
       .then(r => r.json())
