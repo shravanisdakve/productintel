@@ -12,6 +12,7 @@
  * the rest. Mobile: the sidebar is hidden and opens in a Sheet drawer via the
  * hamburger button in the mobile header. Customize freely — this is your code.
  */
+import Image from 'next/image'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import Link from 'next/link'
@@ -56,18 +57,19 @@ export function Shell({ sidebar, appName = 'App', children }: ShellProps) {
 
       {/* Main content column */}
       <main className="flex flex-1 min-w-0 flex-col">
-        {/* Mobile header — hamburger + app name, only shown below md. */}
+        {/* Mobile header — logo + app name + hamburger, only shown below md. */}
         <div className="md:hidden flex items-center gap-3 px-4 h-14 border-b border-border bg-background sticky top-0 z-30">
+          <Image src="/logo.png" alt="ProductIntel logo" width={28} height={28} priority className="h-7 w-7 rounded-md object-cover" />
+          <span className="flex-1 font-semibold text-sm">{appName}</span>
           <Button
             variant="ghost"
             size="icon"
-            className="-ml-2"
+            className="-mr-2"
             aria-label="Open menu"
             onClick={() => setOpen(true)}
           >
             <Menu className="size-5" />
           </Button>
-          <span className="font-semibold text-sm">{appName}</span>
         </div>
 
         {children}

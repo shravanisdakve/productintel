@@ -10,6 +10,7 @@ import { useState, useEffect, useCallback } from 'react'
 import type { ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
+import Image from 'next/image'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import {
@@ -138,11 +139,12 @@ export function AppSidebarShell() {
         >
           {!collapsed && (
             <>
-              <div className="flex items-center justify-center h-7 w-7 rounded-md bg-primary text-primary-foreground text-xs font-bold shrink-0">
-                PI
-              </div>
+              <Image src="/logo.png" alt="ProductIntel logo" width={28} height={28} className="h-7 w-7 shrink-0 rounded-md object-cover" />
               <span className="flex-1 font-semibold text-sm truncate">ProductIntel</span>
             </>
+          )}
+          {collapsed && (
+            <Image src="/logo.png" alt="ProductIntel logo" width={24} height={24} className="mb-1 h-6 w-6 shrink-0 rounded object-cover" />
           )}
           <Tooltip>
             <TooltipTrigger asChild>

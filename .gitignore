@@ -39,3 +39,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# original oversized artwork; resized copy lives in public/
+/logo.png
