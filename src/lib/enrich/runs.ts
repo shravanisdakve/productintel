@@ -165,6 +165,22 @@ export async function listRuns(): Promise<EnrichmentRun[]> {
 }
 
 /**
+ * Archive every run on dataset swap: entry keys embed per-dataset row
+ * indices, so results from a previous dataset would corrupt the new
+ * catalog's row-for-row alignment. Archived runs stay on disk for audit.
+ */
+export async function archiveAllRuns(): Promise<number> {
+  const runs = await listRuns()
+  let archived = 0
+  for (const run of runs) {
+    if (run.status === 'running' || run.status === 'archived') continue
+    await writeJson(runFile(run.id), { ...run, status: 'archived', updatedAt: new Date().toISOString() })
+    archived++
+  }
+  return archived
+}
+
+/**
  * The current enrichment catalog: newest result PER dataset row across ALL
  * completed runs, emitted in original dataset row order.
  *

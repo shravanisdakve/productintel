@@ -6,6 +6,8 @@ import {
   MAX_CSV_BYTES,
   validateDatasetCsv,
 } from '@/lib/dataset'
+import { archiveAllRuns } from '@/lib/enrich/runs'
+import { paths, writeJson } from '@/lib/store'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -47,13 +49,18 @@ export async function POST(req: Request) {
 
       const text = buffer.toString('utf8')
       const state = await loadDatasetFromCsvText(text, file.name)
-      return NextResponse.json({ ok: true, count: state.count, sourceName: state.sourceName })
+      const archived = await archiveAllRuns()
+      // Issue snapshots reference the previous dataset's products — reset.
+      await writeJson(paths.issues, {})
+      return NextResponse.json({ ok: true, count: state.count, sourceName: state.sourceName, archivedRuns: archived })
     }
 
     const body = await req.json().catch(() => ({}))
     if (body?.source === 'bundled') {
       const state = await loadBundledDataset()
-      return NextResponse.json({ ok: true, count: state.count, sourceName: state.sourceName })
+      const archived = await archiveAllRuns()
+      await writeJson(paths.issues, {})
+      return NextResponse.json({ ok: true, count: state.count, sourceName: state.sourceName, archivedRuns: archived })
     }
     return NextResponse.json({ error: 'Provide source:"bundled" or a multipart file' }, { status: 400 })
   } catch (err) {

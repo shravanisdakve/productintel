@@ -217,7 +217,7 @@ export interface EnrichmentRun {
   id: string
   createdAt: string
   updatedAt: string
-  status: 'running' | 'completed' | 'failed' | 'cancelled'
+  status: 'running' | 'completed' | 'failed' | 'cancelled' | 'archived'
   total: number
   processed: number
   succeeded: number
