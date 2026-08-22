@@ -48,12 +48,20 @@ export default function DashboardHome() {
   const [state, setState] = useState<AppState | null>(null)
   const [products, setProducts] = useState<EnrichedProduct[]>([])
   const [issueStats, setIssueStats] = useState<{ total: number; open: number } | null>(null)
+  const [userName, setUserName] = useState<string | null>(null)
 
   useEffect(() => {
     api.state().then(setState).catch(() => {})
     api.products().then(r => setProducts(r.products)).catch(() => {})
     api.issues().then(r => setIssueStats({ total: r.issues.length, open: r.openCount })).catch(() => {})
+    api.sessionUser().then(r => setUserName(r.user?.name ?? null)).catch(() => {})
   }, [])
+
+  const hour = new Date().getHours()
+  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
+  // Greet the signed-in operator; fall back to a neutral salutation when
+  // browsing without an account rather than showing the app's own name.
+  const firstName = userName?.trim().split(/\s+/)[0]
 
   // Real metrics only exist after a completed enrichment run. Before that the
   // dashboard shows the actual dataset state and honest "no run yet" placeholders.
@@ -155,8 +163,7 @@ export default function DashboardHome() {
       <div className="mx-auto max-w-[1440px] space-y-6 px-5 py-6 lg:px-8">
         <header className="flex flex-col justify-between gap-4 border-b border-border pb-5 sm:flex-row sm:items-end">
           <div>
-            <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.18em] text-primary">Product intelligence command center</p>
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground">Good morning, ProductIntel</h1>
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground">{firstName ? `${greeting}, ${firstName}` : greeting}</h1>
             <p className="mt-1 text-sm text-muted-foreground">Monitor catalog quality, evidence coverage, and enrichment operations.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
