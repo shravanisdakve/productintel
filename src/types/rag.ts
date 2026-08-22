@@ -72,6 +72,8 @@ export interface ProductDocument {
   productsReferenced: string[]
   uploadDate: string
   error?: string
+  /** Source file format — CSV documents are serialized to labeled lines. */
+  format?: 'pdf' | 'csv'
 }
 
 // ── Attributes ───────────────────────────────────────────────────────────────

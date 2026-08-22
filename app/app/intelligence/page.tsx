@@ -190,7 +190,7 @@ export default function IntelligencePage() {
     try {
       const res = await api.uploadDocument(file, 'Datasheet', sku.trim())
       setFileName(res.document.name)
-      if (res.document.status === 'Failed') setError(`PDF could not be processed: ${res.document.error}`)
+      if (res.document.status === 'Failed') setError(`Document could not be processed: ${res.document.error}`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Upload failed')
     } finally {
@@ -658,13 +658,13 @@ function IngestCard({
           <label className="flex cursor-pointer items-center gap-3 rounded-md border border-dashed border-primary/40 bg-primary/[0.03] px-4 py-3 hover:bg-primary/[0.06]">
             <Upload className="size-4 text-primary" />
             <span className="flex-1">
-              <span className="block text-xs font-medium">{uploading ? 'Ingesting PDF…' : 'Add a PDF datasheet for this SKU'}</span>
-              <span className="block text-[11px] text-muted-foreground">PDF · page-aware extraction · linked to the SKU above</span>
+              <span className="block text-xs font-medium">{uploading ? 'Ingesting…' : 'Add a datasheet for this SKU'}</span>
+              <span className="block text-[11px] text-muted-foreground">PDF or CSV · page-aware extraction · linked to the SKU above</span>
             </span>
             <input
               type="file"
               className="hidden"
-              accept=".pdf"
+              accept=".pdf,.csv"
               disabled={uploading || !sku.trim()}
               onChange={e => {
                 const f = e.target.files?.[0]

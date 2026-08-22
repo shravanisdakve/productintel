@@ -12,13 +12,16 @@ export async function GET() {
   return NextResponse.json({ documents })
 }
 
-/** Real PDF ingestion: store → extract text per page → chunk → index. */
+/** Real ingestion (PDF or CSV): store → extract text per page → chunk → index. */
 export async function POST(req: Request) {
   try {
     const form = await req.formData()
     const file = form.get('file')
     if (!(file instanceof File)) {
       return NextResponse.json({ error: 'No file provided' }, { status: 400 })
+    }
+    if (!/\.(pdf|csv)$/i.test(file.name)) {
+      return NextResponse.json({ error: 'Only PDF or CSV documents are supported' }, { status: 415 })
     }
     if (file.size > 50 * 1024 * 1024) {
       return NextResponse.json({ error: 'File exceeds the 50 MB limit' }, { status: 400 })

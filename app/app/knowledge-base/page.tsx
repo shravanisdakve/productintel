@@ -73,7 +73,7 @@ export default function KnowledgePage() {
               </div>
               <div>
                 <p className="text-sm font-semibold">Add technical documents</p>
-                <p className="mt-1 text-xs text-muted-foreground">PDF up to 50 MB · page-aware chunking · optional SKU association</p>
+                <p className="mt-1 text-xs text-muted-foreground">PDF or CSV up to 50 MB · page-aware chunking · optional SKU association</p>
               </div>
             </div>
             <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center lg:w-auto">
@@ -103,7 +103,7 @@ export default function KnowledgePage() {
                     <input
                       type="file"
                       className="hidden"
-                      accept=".pdf"
+                      accept=".pdf,.csv"
                       disabled={uploading}
                       onChange={e => {
                         const f = e.target.files?.[0]

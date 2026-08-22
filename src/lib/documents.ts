@@ -5,6 +5,7 @@ import { randomUUID } from 'crypto'
 import type { DocumentChunk, DocumentKind, ProductDocument } from '@/types/rag'
 import { paths, readJson, writeJson, removeDir, ensureDataDirs } from '@/lib/store'
 import { extractPdfPages, chunkPageText, makeChunkId } from '@/lib/ingest/pdf'
+import { extractCsvPages } from '@/lib/ingest/csv-doc'
 import { Bm25Index, type IndexedChunk } from '@/lib/retrieval/bm25'
 
 /**
@@ -33,7 +34,9 @@ export async function savePdfUpload(params: {
   const id = randomUUID()
   const dir = docDir(id)
   await fs.mkdir(dir, { recursive: true })
-  await fs.writeFile(path.join(dir, 'source.pdf'), params.buffer)
+  // CSV datasheets/catalogs are first-class sources alongside PDFs.
+  const isCsv = /\.csv$/i.test(params.fileName)
+  await fs.writeFile(path.join(dir, isCsv ? 'source.csv' : 'source.pdf'), params.buffer)
 
   const meta: ProductDocument = {
     id,
@@ -46,6 +49,7 @@ export async function savePdfUpload(params: {
     associatedSkus: params.associatedSkus,
     productsReferenced: [],
     uploadDate: new Date().toISOString(),
+    format: isCsv ? 'csv' : 'pdf',
   }
   await writeJson(path.join(dir, 'meta.json'), meta)
   return { document: meta }
@@ -58,8 +62,15 @@ export async function processDocument(id: string): Promise<ProductDocument | nul
   if (!meta) return null
 
   try {
-    const buffer = await fs.readFile(path.join(dir, 'source.pdf'))
-    const { pageCount, pages } = await extractPdfPages(buffer)
+    let pageCount: number
+    let pages: string[]
+    if (meta.format === 'csv' || /\.csv$/i.test(meta.name)) {
+      const buffer = await fs.readFile(path.join(dir, 'source.csv'))
+      ;({ pageCount, pages } = await extractCsvPages(buffer))
+    } else {
+      const buffer = await fs.readFile(path.join(dir, 'source.pdf'))
+      ;({ pageCount, pages } = await extractPdfPages(buffer))
+    }
 
     const chunks: DocumentChunk[] = []
     pages.forEach((pageText, i) => {
@@ -92,7 +103,7 @@ export async function processDocument(id: string): Promise<ProductDocument | nul
     const failed: ProductDocument = {
       ...meta,
       status: 'Failed',
-      error: err instanceof Error ? err.message : 'PDF could not be processed',
+      error: err instanceof Error ? err.message : 'Document could not be processed',
     }
     await writeJson(path.join(dir, 'meta.json'), failed)
     return failed
