@@ -113,6 +113,25 @@ export interface InputProductRow {
   Part_Manuf: string
 }
 
+/** Pre-import CSV validation report (shown to the user before committing). */
+export interface DatasetValidationReport {
+  fileName: string
+  fileSizeBytes: number
+  encodingOk: boolean
+  columnCount: number
+  detectedRows: number
+  blankRowsSkipped: number
+  malformedRows: number
+  requiredPresent: boolean
+  missingHeaders: string[]
+  unexpectedHeaders: string[]
+  emptySkuRows: number
+  exactDuplicateRows: number
+  duplicatePartNumbers: { sku: string; occurrences: number }[]
+  duplicatePartNumberCount: number
+  blockingError: string | null
+}
+
 export type ProductStatus = 'Validated' | 'Needs review' | 'Investigate' | 'Unenriched'
 
 export interface EnrichedProduct extends InputProductRow {

@@ -19,7 +19,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import type { EnrichedProduct, ProductAttribute, StageResult } from '@/types/rag'
+import type { DatasetValidationReport, EnrichedProduct, ProductAttribute, StageResult } from '@/types/rag'
 import { api } from '@/lib/client/api'
 
 const STAGE_NAMES = [
@@ -54,6 +54,8 @@ export default function IntelligencePage() {
   const [csvUploading, setCsvUploading] = useState(false)
   const [csvProgress, setCsvProgress] = useState(0)
   const [csvDrag, setCsvDrag] = useState(false)
+  const [csvFile, setCsvFile] = useState<File | null>(null)
+  const [csvReport, setCsvReport] = useState<DatasetValidationReport | null>(null)
   const csvInputRef = useRef<HTMLInputElement | null>(null)
 
   // batch state
@@ -90,9 +92,14 @@ export default function IntelligencePage() {
     }
   }
 
-  /** Client-side pre-validation, then upload → server parses + validates before importing. */
+  /**
+   * Phase 1 of CSV import: client-side pre-checks, then server validation.
+   * Nothing is imported until the user reviews the report and confirms.
+   */
   const handleCsvFile = async (file: File) => {
     setError(null)
+    setCsvReport(null)
+    setCsvFile(null)
     if (!/\.(csv|txt)$/i.test(file.name)) {
       setError('Please choose a .csv file')
       return
@@ -108,16 +115,41 @@ export default function IntelligencePage() {
     setCsvUploading(true)
     setCsvProgress(0)
     try {
-      await api.uploadDataset(file, pct => setCsvProgress(pct))
+      const report = await api.validateDataset(file, pct => setCsvProgress(pct))
+      setCsvFile(file)
+      setCsvReport(report)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'CSV validation failed')
+    } finally {
+      setCsvUploading(false)
+      setCsvProgress(0)
+      if (csvInputRef.current) csvInputRef.current.value = ''
+    }
+  }
+
+  /** Phase 2: user reviewed the report — commit the dataset. */
+  const confirmCsvImport = async () => {
+    if (!csvFile) return
+    setError(null)
+    setCsvUploading(true)
+    setCsvProgress(0)
+    try {
+      await api.uploadDataset(csvFile, pct => setCsvProgress(pct))
       setSku('')
+      setCsvFile(null)
+      setCsvReport(null)
       refreshDataset()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'CSV import failed')
     } finally {
       setCsvUploading(false)
       setCsvProgress(0)
-      if (csvInputRef.current) csvInputRef.current.value = ''
     }
+  }
+
+  const cancelCsvImport = () => {
+    setCsvFile(null)
+    setCsvReport(null)
   }
 
   const generate = async () => {
@@ -283,6 +315,16 @@ export default function IntelligencePage() {
           <p className="text-xs text-muted-foreground">Uploading… {csvProgress}%</p>
         )}
 
+        {csvReport && (
+          <CsvReportCard
+            report={csvReport}
+            importing={csvUploading}
+            progress={csvProgress}
+            onImport={confirmCsvImport}
+            onCancel={cancelCsvImport}
+          />
+        )}
+
         {error && (
           <Card className="rounded-md border-rose-200 bg-rose-50/60 shadow-none">
             <CardContent className="flex items-center gap-2 px-5 py-3 text-xs text-rose-700">
@@ -336,9 +378,112 @@ function Database({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
       <ellipse cx="12" cy="5" rx="9" ry="3" />
-      <path d="M3 5V19A9 3 0 0 0 21 19V5" />
-      <path d="M3 12A9 3 0 0 0 21 12" />
+      <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
+      <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
     </svg>
+  )
+}
+
+function ReportRow({ ok, warn, children }: { ok?: boolean; warn?: boolean; children: React.ReactNode }) {
+  const Icon = ok ? Check : warn ? AlertTriangle : X
+  return (
+    <li className="flex items-start gap-2">
+      <Icon className={`mt-0.5 size-3.5 shrink-0 ${ok ? 'text-emerald-600' : warn ? 'text-amber-500' : 'text-rose-600'}`} />
+      <span className="text-xs">{children}</span>
+    </li>
+  )
+}
+
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function CsvReportCard({
+  report,
+  importing,
+  progress,
+  onImport,
+  onCancel,
+}: {
+  report: DatasetValidationReport
+  importing: boolean
+  progress: number
+  onImport: () => void
+  onCancel: () => void
+}) {
+  const r = report
+  const blocked = r.blockingError !== null
+  return (
+    <Card className="rounded-md border-primary/25 shadow-none">
+      <CardHeader className="pb-2">
+        <CardTitle className="flex items-center gap-2 text-sm">
+          <FileText className="size-4 text-primary" /> Validation report — <span className="font-mono">{r.fileName}</span>
+          <span className="font-normal text-muted-foreground">({formatBytes(r.fileSizeBytes)})</span>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <ul className="space-y-1.5">
+          {blocked ? (
+            <ReportRow>{r.blockingError}</ReportRow>
+          ) : (
+            <>
+              <ReportRow ok>{r.detectedRows.toLocaleString()} row{r.detectedRows === 1 ? '' : 's'} detected</ReportRow>
+              <ReportRow ok>Required columns present ({r.columnCount} columns total)</ReportRow>
+              {r.malformedRows > 0 ? (
+                <ReportRow warn>{r.malformedRows} malformed row{r.malformedRows === 1 ? '' : 's'} (unexpected column count)</ReportRow>
+              ) : (
+                <ReportRow ok>All rows well-formed</ReportRow>
+              )}
+              {r.emptySkuRows > 0 && (
+                <ReportRow warn>{r.emptySkuRows} row{r.emptySkuRows === 1 ? '' : 's'} with blank part numbers — preserved (row-for-row contract)</ReportRow>
+              )}
+              {r.exactDuplicateRows > 0 && <ReportRow warn>{r.exactDuplicateRows} exact duplicate row{r.exactDuplicateRows === 1 ? '' : 's'}</ReportRow>}
+              {r.duplicatePartNumberCount > 0 ? (
+                <>
+                  <ReportRow warn>
+                    {r.duplicatePartNumberCount} duplicate part number{r.duplicatePartNumberCount === 1 ? '' : 's'}
+                    {r.duplicatePartNumbers.length > 0 && (
+                      <span className="text-muted-foreground"> — e.g. {r.duplicatePartNumbers.slice(0, 3).map(d => `${d.sku} ×${d.occurrences}`).join(', ')}</span>
+                    )}
+                  </ReportRow>
+                  <ReportRow ok>Duplicates preserved independently (one output row per input row)</ReportRow>
+                </>
+              ) : (
+                <ReportRow ok>All part numbers unique</ReportRow>
+              )}
+              {r.blankRowsSkipped > 0 && <ReportRow warn>{r.blankRowsSkipped} blank line{r.blankRowsSkipped === 1 ? '' : 's'} skipped</ReportRow>}
+              {r.unexpectedHeaders.length > 0 && (
+                <ReportRow warn>Unexpected column{r.unexpectedHeaders.length === 1 ? '' : 's'} ignored: {r.unexpectedHeaders.join(', ')}</ReportRow>
+              )}
+            </>
+          )}
+        </ul>
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <Button size="sm" onClick={onImport} disabled={blocked || importing}>
+            {importing ? (
+              <>
+                <Loader2 className="mr-1 size-3.5 animate-spin" /> Importing… {progress}%
+              </>
+            ) : (
+              <>Import dataset</>
+            )}
+          </Button>
+          <Button size="sm" variant="outline" onClick={onCancel} disabled={importing}>
+            Choose a different file
+          </Button>
+          {!blocked && !importing && (
+            <span className="text-[11px] text-muted-foreground">Review the checks above, then import to activate this dataset.</span>
+          )}
+        </div>
+        {importing && (
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+            <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${progress}%` }} />
+          </div>
+        )}
+      </CardContent>
+    </Card>
   )
 }
 

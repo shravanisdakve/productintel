@@ -1,6 +1,13 @@
 'use client'
 
-import type { EnrichedProduct, EnrichmentRun, ProductDocument, StageResult, ValidationIssue } from '@/types/rag'
+import type {
+  DatasetValidationReport,
+  EnrichedProduct,
+  EnrichmentRun,
+  ProductDocument,
+  StageResult,
+  ValidationIssue,
+} from '@/types/rag'
 
 /**
  * Typed browser-side access to the ProductIntel enrichment API.
@@ -12,6 +19,49 @@ async function json<T>(res: Response): Promise<T> {
     throw new Error((body as { error?: string }).error ?? `Request failed (${res.status})`)
   }
   return res.json() as Promise<T>
+}
+
+/** Shared multipart CSV upload to /api/dataset with progress reporting. */
+interface DatasetXhrBody {
+  ok?: boolean
+  count?: number
+  sourceName?: string
+  report?: DatasetValidationReport
+  error?: string
+}
+
+function datasetXhr<T>(
+  file: File,
+  mode: 'validate' | 'import',
+  handle: (body: DatasetXhrBody, status: number) => T,
+  onProgress?: (pct: number) => void,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', '/api/dataset')
+    xhr.upload.onprogress = e => {
+      if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100))
+    }
+    xhr.onload = () => {
+      let body: DatasetXhrBody
+      try {
+        body = JSON.parse(xhr.responseText)
+      } catch {
+        reject(new Error(`Upload failed (${xhr.status})`))
+        return
+      }
+      try {
+        resolve(handle(body, xhr.status))
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error('Upload failed'))
+      }
+    }
+    xhr.onerror = () => reject(new Error('Network error during upload'))
+    const fd = new FormData()
+    fd.append('file', file)
+    fd.append('mode', mode)
+    xhr.send(fd)
+  })
 }
 
 export interface AppState {
@@ -42,31 +92,17 @@ export const api = {
 
   /** Upload a custom input CSV (multipart). Uses XHR to report upload progress. */
   uploadDataset: (file: File, onProgress?: (pct: number) => void) =>
-    new Promise<{ ok: boolean; count: number; sourceName: string }>((resolve, reject) => {
-      const xhr = new XMLHttpRequest()
-      xhr.open('POST', '/api/dataset')
-      xhr.upload.onprogress = e => {
-        if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100))
-      }
-      xhr.onload = () => {
-        let body: { ok?: boolean; count?: number; sourceName?: string; error?: string }
-        try {
-          body = JSON.parse(xhr.responseText)
-        } catch {
-          reject(new Error(`Upload failed (${xhr.status})`))
-          return
-        }
-        if (xhr.status >= 200 && xhr.status < 300 && body.ok) {
-          resolve({ ok: true, count: body.count ?? 0, sourceName: body.sourceName ?? '' })
-        } else {
-          reject(new Error(body.error ?? `Upload failed (${xhr.status})`))
-        }
-      }
-      xhr.onerror = () => reject(new Error('Network error during upload'))
-      const fd = new FormData()
-      fd.append('file', file)
-      xhr.send(fd)
-    }),
+    datasetXhr<{ ok: boolean; count: number; sourceName: string }>(file, 'import', (body, status) => {
+      if (status >= 200 && status < 300 && body.ok) return { ok: true, count: body.count ?? 0, sourceName: body.sourceName ?? '' }
+      throw new Error(body.error ?? `Upload failed (${status})`)
+    }, onProgress),
+
+  /** Validate a CSV without importing — returns the report shown before commit. */
+  validateDataset: (file: File, onProgress?: (pct: number) => void) =>
+    datasetXhr<DatasetValidationReport>(file, 'validate', (body, status) => {
+      if (status >= 200 && status < 300 && body.ok && body.report) return body.report
+      throw new Error(body.error ?? `Validation failed (${status})`)
+    }, onProgress),
 
   enrichSingle: (sku: string) =>
     fetch('/api/enrich', {

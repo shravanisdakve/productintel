@@ -1,5 +1,11 @@
 import { NextResponse } from 'next/server'
-import { getDataset, loadBundledDataset, loadDatasetFromCsvText } from '@/lib/dataset'
+import {
+  getDataset,
+  loadBundledDataset,
+  loadDatasetFromCsvText,
+  MAX_CSV_BYTES,
+  validateDatasetCsv,
+} from '@/lib/dataset'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -26,7 +32,20 @@ export async function POST(req: Request) {
       if (!(file instanceof File)) {
         return NextResponse.json({ error: 'No file provided' }, { status: 400 })
       }
-      const text = await file.text()
+      if (file.size > MAX_CSV_BYTES) {
+        return NextResponse.json({ error: 'CSV exceeds the 20 MB limit' }, { status: 400 })
+      }
+
+      const mode = form.get('mode') === 'validate' ? 'validate' : 'import'
+      const buffer = Buffer.from(await file.arrayBuffer())
+
+      if (mode === 'validate') {
+        // Analyze only — nothing is persisted; the UI shows this report first.
+        const report = await validateDatasetCsv(buffer, file.name)
+        return NextResponse.json({ ok: true, mode, report })
+      }
+
+      const text = buffer.toString('utf8')
       const state = await loadDatasetFromCsvText(text, file.name)
       return NextResponse.json({ ok: true, count: state.count, sourceName: state.sourceName })
     }
