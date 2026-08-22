@@ -164,7 +164,7 @@ export const api = {
   issues: () =>
     fetch('/api/issues', { cache: 'no-store' }).then(r => json<{ issues: ValidationIssue[]; openCount: number }>(r)),
 
-  issueAction: (id: string, action: 'approve' | 'edit' | 'investigate' | 'reset', value?: string) =>
+  issueAction: (id: string, action: 'approve' | 'edit' | 'unknown' | 'investigate' | 'reset', value?: string) =>
     fetch('/api/issues', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

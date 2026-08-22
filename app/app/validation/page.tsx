@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
-import { AlertTriangle, ArrowLeft, Check, FileSearch, Loader2, Pencil, Search, ShieldAlert, X } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, CircleSlash, FileSearch, Flag, Loader2, Pencil, Search, ShieldAlert, Undo2 } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -11,6 +12,7 @@ import { api } from '@/lib/client/api'
 
 const TONES: Record<string, string> = {
   'Attribute conflict': 'border-rose-200 bg-rose-50 text-rose-700',
+  'Reviewer flag': 'border-blue-200 bg-blue-50 text-blue-700',
   'Missing attribute': 'border-amber-200 bg-amber-50 text-amber-700',
   'Low confidence': 'border-amber-200 bg-amber-50 text-amber-700',
   'Unverified value': 'border-amber-200 bg-amber-50 text-amber-700',
@@ -18,8 +20,33 @@ const TONES: Record<string, string> = {
   'Potential product mismatch': 'border-blue-200 bg-blue-50 text-blue-700',
 }
 
+type Filter = 'all' | 'conflicts' | 'lowconf' | 'unverified' | 'flags' | 'coverage' | 'resolved'
+
+const FILTERS: { id: Filter; label: string }[] = [
+  { id: 'all', label: 'All open' },
+  { id: 'conflicts', label: 'Conflicts' },
+  { id: 'lowconf', label: 'Low confidence' },
+  { id: 'unverified', label: 'Unverified' },
+  { id: 'flags', label: 'Reviewer flags' },
+  { id: 'coverage', label: 'Coverage gaps' },
+  { id: 'resolved', label: 'Resolved' },
+]
+
+function matchesFilter(issue: ValidationIssue, filter: Filter): boolean {
+  switch (filter) {
+    case 'all': return issue.status === 'open'
+    case 'conflicts': return issue.status === 'open' && issue.type === 'Attribute conflict'
+    case 'lowconf': return issue.status === 'open' && issue.type === 'Low confidence'
+    case 'unverified': return issue.status === 'open' && issue.type === 'Unverified value'
+    case 'flags': return issue.status === 'open' && issue.type === 'Reviewer flag'
+    case 'coverage': return issue.status === 'open' && (issue.type === 'Potential product mismatch' || issue.type === 'Missing attribute')
+    case 'resolved': return issue.status !== 'open'
+  }
+}
+
 export default function ValidationPage() {
   const [issues, setIssues] = useState<ValidationIssue[] | null>(null)
+  const [filter, setFilter] = useState<Filter>('all')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editValue, setEditValue] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -30,11 +57,20 @@ export default function ValidationPage() {
 
   useEffect(refresh, [refresh])
 
-  const act = async (issue: ValidationIssue, action: 'approve' | 'investigate' | 'edit', value?: string) => {
+  const act = async (issue: ValidationIssue, action: 'approve' | 'edit' | 'unknown' | 'investigate' | 'reset', value?: string) => {
     setBusyId(issue.id)
     try {
       await api.issueAction(issue.id, action, value)
+      toast.success(
+        action === 'approve' ? `Accepted ${issue.attribute} — catalog and Product IQ updated`
+        : action === 'edit' ? `${issue.attribute} corrected — catalog updated`
+        : action === 'unknown' ? `${issue.attribute} marked Unknown`
+        : action === 'reset' ? 'Decision cleared — original enrichment restored'
+        : 'Marked as investigating',
+      )
       refresh()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Action failed')
     } finally {
       setBusyId(null)
       setEditingId(null)
@@ -42,6 +78,8 @@ export default function ValidationPage() {
   }
 
   const open = issues?.filter(i => i.status === 'open') ?? []
+  const shown = issues?.filter(i => matchesFilter(i, filter)) ?? []
+  const countFor = (f: Filter) => issues?.filter(i => matchesFilter(i, f)).length ?? 0
   const conflicts = open.filter(i => i.type === 'Attribute conflict').length
   const lowConf = open.filter(i => i.type === 'Low confidence' || i.type === 'Unverified value').length
   const missingish = open.filter(i => i.type === 'Potential product mismatch' || i.type === 'Missing attribute').length
@@ -71,6 +109,20 @@ export default function ValidationPage() {
           <QueueStat icon={FileSearch} label="Coverage gaps" value={String(missingish)} />
         </div>
 
+        <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
+          {FILTERS.map(f => (
+            <button
+              key={f.id}
+              onClick={() => setFilter(f.id)}
+              className={`shrink-0 rounded border px-3 py-1.5 text-xs font-medium transition-colors ${
+                filter === f.id ? 'border-primary bg-primary text-white' : 'border-border bg-background text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              {f.label} <span className={`font-mono ${filter === f.id ? 'text-white/80' : 'opacity-60'}`}>{countFor(f.id)}</span>
+            </button>
+          ))}
+        </div>
+
         {issues === null ? (
           <Card className="rounded-md border-border/80 shadow-none">
             <CardContent className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
@@ -79,14 +131,17 @@ export default function ValidationPage() {
           </Card>
         ) : (
           <div className="space-y-4">
-            {open.map(issue => (
-              <Card key={issue.id} className="rounded-md border-border/80 shadow-none">
+            {shown.map(issue => (
+              <Card key={`${issue.id}-${issue.status}`} className="rounded-md border-border/80 shadow-none">
                 <CardHeader className="flex flex-row items-start justify-between gap-4 border-b border-border/70 px-5 py-4">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className={`rounded border px-2 py-0.5 text-[10px] font-medium ${TONES[issue.type] ?? TONES['Low confidence']}`}>{issue.type}</span>
                       <span className="text-xs text-muted-foreground">{issue.product}</span>
                       <span className="font-mono text-[10px] text-muted-foreground">{issue.sku}</span>
+                      {issue.status !== 'open' && (
+                        <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-medium capitalize text-emerald-700">{issue.status}</span>
+                      )}
                     </div>
                     <CardTitle className="mt-3 text-base">{issue.attribute}</CardTitle>
                   </div>
@@ -113,35 +168,56 @@ export default function ValidationPage() {
                         <Check className="size-3.5" /> Save
                       </Button>
                       <Button size="sm" variant="ghost" onClick={() => setEditingId(null)}>
-                        <X className="size-3.5" /> Cancel
+                        Cancel
                       </Button>
                     </div>
-                  ) : (
+                  ) : issue.status === 'open' ? (
                     <div className="flex flex-wrap gap-2">
                       <Button size="sm" onClick={() => act(issue, 'approve')} disabled={busyId === issue.id}>
-                        {busyId === issue.id ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />} Approve
+                        {busyId === issue.id ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />} Accept current value
                       </Button>
                       <Button size="sm" variant="outline" onClick={() => { setEditingId(issue.id); setEditValue('') }}>
                         <Pencil className="size-3.5" /> Edit
                       </Button>
+                      <Button size="sm" variant="outline" onClick={() => act(issue, 'unknown')} disabled={busyId === issue.id}>
+                        <CircleSlash className="size-3.5" /> Mark Unknown
+                      </Button>
                       <Button size="sm" variant="ghost" onClick={() => act(issue, 'investigate')} disabled={busyId === issue.id}>
                         <FileSearch className="size-3.5" /> Investigate
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button size="sm" variant="outline" onClick={() => act(issue, 'reset')} disabled={busyId === issue.id}>
+                        <Undo2 className="size-3.5" /> Reopen (clear decision)
                       </Button>
                     </div>
                   )}
                 </CardContent>
               </Card>
             ))}
-            {open.length === 0 && (
+            {shown.length === 0 && (
               <Card className="rounded-md border-dashed shadow-none">
                 <CardContent className="flex flex-col items-center py-16 text-center">
-                  <Check className="size-8 text-emerald-600" />
-                  <p className="mt-3 text-sm font-semibold">{issues.length === 0 ? 'No validation issues' : 'Queue cleared'}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {issues.length === 0
-                      ? 'Run a batch enrichment from the Product Intelligence page — any conflicts or unverified values will appear here.'
-                      : 'Approved and edited issues are recorded in the product validation trail.'}
-                  </p>
+                  {filter === 'resolved' ? (
+                    <>
+                      <Flag className="size-8 text-muted-foreground/40" />
+                      <p className="mt-3 text-sm font-semibold">Nothing resolved yet</p>
+                      <p className="mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
+                        Accept, correct, or mark an attribute Unknown — resolved items appear here with a reopen option.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <Check className="size-8 text-emerald-600" />
+                      <p className="mt-3 text-sm font-semibold">{issues.length === 0 ? 'No validation issues' : 'Queue cleared for this filter'}</p>
+                      <p className="mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
+                        {issues.length === 0
+                          ? 'Run a batch enrichment from the Product Intelligence page — any conflicts or unverified values will appear here.'
+                          : 'Switch filters to see other categories, or upload manufacturer documents to prevent issues at the source.'}
+                      </p>
+                    </>
+                  )}
                 </CardContent>
               </Card>
             )}

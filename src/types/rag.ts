@@ -255,7 +255,7 @@ export interface ValidationIssue {
   /** 0..1 */
   confidence: number
   severity: 'high' | 'medium' | 'low'
-  status: 'open' | 'approved' | 'edited' | 'investigating'
+  status: 'open' | 'approved' | 'edited' | 'investigating' | 'unknown'
   evidence?: Evidence[]
 }
 

@@ -22,7 +22,11 @@ export function generateValidationIssues(products: EnrichedProduct[]): Validatio
     // recorded human decisions keep applying to the same logical issue.
     const skuKey = slug(product.Mfg_Part_Num) || 'blank-sku'
     for (const attr of product.attributes) {
-      if (attr.status === 'Conflicting' && attr.competingEvidence && attr.competingEvidence.length >= 2) {
+      // Human decisions resolve issues: accepted/edited attributes stop
+      // surfacing as conflicts, unverified values, or low-confidence hits.
+      const decided = attr.decision?.action
+      const resolved = decided === 'accepted' || decided === 'edited'
+      if (attr.status === 'Conflicting' && !resolved && attr.competingEvidence && attr.competingEvidence.length >= 2) {
         const [a, b] = attr.competingEvidence
         const aDoc = a.sourceKind !== 'InputRecord'
         const bDoc = b.sourceKind !== 'InputRecord'
@@ -63,7 +67,7 @@ export function generateValidationIssues(products: EnrichedProduct[]): Validatio
           severity: 'medium',
           status: 'open',
         })
-      } else if (attr.value !== null && attr.origin === 'input') {
+      } else if (!resolved && attr.value !== null && attr.origin === 'input') {
         push({
           id: `iss-${skuKey}-${slug(attr.attribute)}-unverified`,
           type: 'Unverified value',
@@ -79,7 +83,7 @@ export function generateValidationIssues(products: EnrichedProduct[]): Validatio
           severity: 'low',
           status: 'open',
         })
-      } else if (attr.value !== null && attr.confidence < 0.6) {
+      } else if (!resolved && attr.value !== null && attr.confidence < 0.6) {
         push({
           id: `iss-${skuKey}-${slug(attr.attribute)}-lowconf`,
           type: 'Low confidence',
